@@ -324,6 +324,16 @@ jobs:
             --id examples.harmony.clippy --id examples.harmony.clippy-bin --id examples.harmony.clippy-web \
             --id examples.harmony-crab-courier.clippy-bin --id examples.harmony-tiled-starter.clippy-bin \
             --id py.build-shores-512 --id py.worldgen --id py.shores-eleven
+      - name: Crowd load gate
+        # Real-socket crowd load (docs/operations/server-capacity.md): the
+        # service and gateway at optimized dev settings on an isolated
+        # PostgreSQL, 60 bots through the gateway, functional assertions only.
+        # Its own timeout keeps the periodic-tier step's budget unchanged.
+        if: ${{ !cancelled() && matrix.shard == 'backend' }}
+        timeout-minutes: 45
+        run: |
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
+            --id backend.projectag-crowd-load
       - name: Stage report
         if: ${{ always() }}
         run: |
