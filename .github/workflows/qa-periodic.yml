@@ -326,11 +326,12 @@ jobs:
             --id py.build-shores-512 --id py.worldgen --id py.shores-eleven
       - name: Crowd load gate
         # Real-socket crowd load (docs/operations/server-capacity.md): the
-        # service and gateway at optimized dev settings on an isolated
-        # PostgreSQL, 60 bots through the gateway, functional assertions only.
-        # Its own timeout keeps the periodic-tier step's budget unchanged.
+        # service and gateway from the hosted fixture build above, on an
+        # isolated PostgreSQL, 60 bots through the gateway, functional
+        # assertions only. Only the driver compiles here. Its own timeout
+        # keeps the periodic-tier step's budget unchanged.
         if: ${{ !cancelled() && matrix.shard == 'backend' }}
-        timeout-minutes: 45
+        timeout-minutes: 20
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id backend.projectag-crowd-load
