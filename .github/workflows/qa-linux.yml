@@ -862,6 +862,7 @@ jobs:
             --id backend.chess-service-database \
             --id backend.projectag-service.delivery \
             --id backend.projectag-ownership-database \
+            --id backend.projectag-characters \
             --id backend.projectag-service-content-audit \
             --id backend.projectag-publication-database \
             --id backend.projectag-shores-migration \
