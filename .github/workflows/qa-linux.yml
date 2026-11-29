@@ -617,6 +617,11 @@ jobs:
         run: |
           cargo fetch --locked --target x86_64-unknown-linux-gnu
           cargo test --locked --manifest-path tools/agx/Cargo.toml --features engine-checks --test engine_packages
+      - name: Knurwy internal native shell
+        if: ${{ matrix.leg == 'checks' }}
+        run: |
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
+            --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests --id knurwy.clippy
       - name: Unit tests (shipped feature set)
         if: ${{ matrix.leg == 'shipped' }}
         # Every `#[cfg(test)]` module in the crate, not only `schedule_tests`:
@@ -1241,6 +1246,13 @@ jobs:
         shell: bash
         run: |
           cargo test -p projectag-client --features projectag-editor,engine-test-support --lib playtest_lifecycle:: -- --test-threads=1
+      - name: Knurwy Windows native shell
+        # Native package compilation and counted synthetic tests; this does
+        # not claim rendered Windows input or installed-launcher acceptance.
+        shell: bash
+        run: |
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
+            --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests
       - name: asset-store Windows adapter and winfs tests
         shell: bash
         run: |
