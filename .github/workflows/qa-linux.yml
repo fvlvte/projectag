@@ -263,6 +263,8 @@ jobs:
           python3 scripts/test_qa_periodic_report.py
           python3 scripts/check-test-layout.py
           python3 scripts/test_check_test_layout.py
+          python3 scripts/check-skirmish-boundaries.py
+          python3 scripts/test_check_skirmish_boundaries.py
           python3 scripts/check-ui-glyphs.py
           python3 scripts/test_check_ui_glyphs.py
           python3 scripts/test_count_loc.py
@@ -442,7 +444,7 @@ jobs:
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: |
           set -euo pipefail
-          for root in . backend tools/agx tools/wgsl-check examples/moonlight-counter examples/harmony-games examples/harmony-starter examples/harmony-tiled-starter crates/harmony-game-rules examples/harmony-crab-courier; do
+          for root in . backend tools/agx tools/wgsl-check examples/moonlight-counter examples/harmony-games examples/harmony-starter examples/harmony-tiled-starter crates/harmony-game-rules crates/skirmish-rules examples/harmony-crab-courier; do
             echo "== cargo fmt --check ($root)"
             (cd "$root" && cargo fmt --check)
           done
@@ -581,6 +583,11 @@ jobs:
           cargo test --locked --manifest-path crates/harmony-game-rules/Cargo.toml
           cargo test --locked --manifest-path examples/harmony-games/Cargo.toml --no-default-features --lib
           cargo test --locked --manifest-path examples/harmony-games/Cargo.toml --bin harmony-games
+      - name: Skirmish mode rules (standalone deterministic match simulation)
+        if: ${{ matrix.leg == 'checks' }}
+        env:
+          CARGO_TARGET_DIR: target
+        run: cargo test --locked --manifest-path crates/skirmish-rules/Cargo.toml
       - name: Independent Moonlight browser checks
         if: ${{ matrix.leg == 'checks' }}
         # Resolve the standalone host separately so product features cannot
