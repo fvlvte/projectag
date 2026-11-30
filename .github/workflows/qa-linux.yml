@@ -444,7 +444,7 @@ jobs:
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: |
           set -euo pipefail
-          for root in . backend tools/agx tools/wgsl-check examples/moonlight-counter examples/harmony-games examples/harmony-starter examples/harmony-tiled-starter crates/harmony-game-rules crates/skirmish-rules crates/skirmish-proto crates/skirmish-bots crates/skirmish-match crates/skirmish-service examples/harmony-crab-courier; do
+          for root in . backend tools/agx tools/wgsl-check examples/moonlight-counter examples/harmony-games examples/harmony-starter examples/harmony-tiled-starter crates/harmony-game-rules crates/skirmish-rules crates/skirmish-proto crates/skirmish-bots crates/skirmish-match crates/skirmish-service crates/skirmish-client examples/harmony-crab-courier; do
             echo "== cargo fmt --check ($root)"
             (cd "$root" && cargo fmt --check)
           done
@@ -593,6 +593,14 @@ jobs:
             cargo test --locked --manifest-path "crates/skirmish-$crate/Cargo.toml"
             cargo clippy --locked --no-deps --all-targets --manifest-path "crates/skirmish-$crate/Cargo.toml" -- -D warnings
           done
+      - name: Skirmish mode client on the engine (session, socket, headless playtest)
+        if: ${{ matrix.leg == 'checks' }}
+        env:
+          CARGO_TARGET_DIR: target
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path crates/skirmish-client/Cargo.toml
+          cargo clippy --locked --no-deps --all-targets --manifest-path crates/skirmish-client/Cargo.toml -- -D warnings
       - name: Independent Moonlight browser checks
         if: ${{ matrix.leg == 'checks' }}
         # Resolve the standalone host separately so product features cannot
