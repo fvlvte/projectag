@@ -269,6 +269,9 @@ jobs:
           & (Join-Path $pack "updater-tests.exe") patch::packed::tests:: --test-threads=1 --nocapture |
             Tee-Object -FilePath (Join-Path $results "updater-lib-tests.log")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $pack "updater-tests.exe") windows_ --test-threads=1 --nocapture |
+            Tee-Object -FilePath (Join-Path $results "updater-layout-tests.log")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run Windows client harness
         id: qa
@@ -505,6 +508,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path $results | Out-Null
           & (Join-Path $pack "updater-tests.exe") patch::packed::tests:: --test-threads=1 --nocapture |
             Tee-Object -FilePath (Join-Path $results "updater-lib-tests.log")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $pack "updater-tests.exe") windows_ --test-threads=1 --nocapture |
+            Tee-Object -FilePath (Join-Path $results "updater-layout-tests.log")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run Windows client harness
