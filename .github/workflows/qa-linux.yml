@@ -564,7 +564,7 @@ jobs:
         # Twice: the 2D build, then `3d`, the only build that compiles the gfx
         # quality tables, mesh LOD, scene3d, resume and render-profile tests.
         run: |
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id moonlight.lib.harness.2d --id moonlight.lib.harness
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id moonlight.lib.harness.2d --id moonlight.lib.harness --id world.lib
       - name: "Moonlight ray tracing: example compiles, GPU-free unit tests"
         if: ${{ matrix.leg == 'checks' }}
         # Shipped desktop sets enable `raytracing` (opt-in, default Off).
