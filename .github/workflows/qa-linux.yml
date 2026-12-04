@@ -682,7 +682,7 @@ jobs:
         if: ${{ matrix.leg == 'checks' }}
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
-            --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests --id knurwy.clippy
+            --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests --id knurwy.clippy --id knurwy.start
       - name: Unit tests (shipped feature set)
         if: ${{ matrix.leg == 'shipped' }}
         # Every `#[cfg(test)]` module in the crate, not only `schedule_tests`:
