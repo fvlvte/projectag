@@ -167,7 +167,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y git-crypt pkg-config libssl-dev nano
+          sudo apt-get install -y git-crypt pkg-config libssl-dev nano python3-pil
       - name: Unlock git-crypt
         id: unlock
         run: |
@@ -267,6 +267,10 @@ jobs:
           python3 scripts/test_check_skirmish_boundaries.py
           python3 scripts/test_check_skirmish_performance.py
           python3 scripts/check-skirmish-performance.py payload
+          python3 scripts/test_build_skirmish_web_assets.py
+          python3 scripts/build-skirmish-web-assets.py --out "$RUNNER_TEMP/skirmish-web-assets"
+          python3 scripts/check-skirmish-performance.py payload --tier web --assets "$RUNNER_TEMP/skirmish-web-assets"
+          rm -rf "$RUNNER_TEMP/skirmish-web-assets"
           python3 scripts/check-ui-glyphs.py
           python3 scripts/test_check_ui_glyphs.py
           python3 scripts/test_count_loc.py
