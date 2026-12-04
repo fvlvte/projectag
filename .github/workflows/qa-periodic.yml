@@ -629,9 +629,58 @@ jobs:
         shell: bash
         run: python3 scripts/test-windows-playtest-launch.py
 
+  skirmish-performance:
+    name: skirmish performance (software renderer)
+    needs: plan
+    # Check skirmish.performance-software, not a scenario shard: three windowed
+    # release Skirmish bot matches on Xvfb and lavapipe, render census against
+    # the software tier of scripts/skirmish-performance-budgets.json
+    # (docs/operations/skirmish-performance.md). The release client build and
+    # nine minutes of play keep it off the push jobs. Full sweeps only.
+    if: ${{ needs.plan.result == 'success' && needs.plan.outputs.partial == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+      WGPU_BACKEND: vulkan
+      CARGO_TARGET_DIR: target
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install build dependencies, xvfb and Mesa
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git-crypt pkg-config libssl-dev cmake clang lld \
+            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
+            libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libvulkan-dev \
+            xvfb mesa-vulkan-drivers libvulkan1
+          ICD="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | grep -v i686 | head -1)"
+          test -f "$ICD"
+          echo "VK_ICD_FILENAMES=$ICD" >> "$GITHUB_ENV"
+          echo "VK_DRIVER_FILES=$ICD" >> "$GITHUB_ENV"
+      - name: Unlock git-crypt
+        run: |
+          test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
+          bash .github/scripts/git-crypt-unlock.sh
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.99.1"
+      - name: Bot matches against the software budgets
+        run: bash scripts/skirmish-performance.sh match "$RUNNER_TEMP/skirmish-performance" software
+      - name: Upload frame reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: skirmish-performance-software
+          path: ${{ runner.temp }}/skirmish-performance/**
+          if-no-files-found: warn
+          retention-days: 14
+
   report:
     name: report
-    needs: [plan, linux, macos, rtx, windows-playtest]
+    needs: [plan, linux, macos, rtx, windows-playtest, skirmish-performance]
     # always() so a failed shard still reaches the summary. A failed plan
     # (an unknown shard name) must not: every shard would look skipped and
     # a green summary would close the sweep issue.
@@ -660,7 +709,7 @@ jobs:
         env:
           QA_PERIODIC_SHARDS: backend=${{ needs.linux.result }} windows-settings=${{ needs.linux.result }} windows-layouts=${{ needs.linux.result }} combat-ui=${{ needs.linux.result }} hosted-combat=${{ needs.linux.result }} hosted-world=${{ needs.linux.result }} hosted-studio=${{ needs.linux.result }} hosted-content=${{ needs.linux.result }} hosted-shores=${{ needs.linux.result }} scenes-port=${{ needs.linux.result }} scenes-island=${{ needs.linux.result }} editor-journeys=${{ needs.linux.result }} editor-panels=${{ needs.linux.result }} mac=${{ needs.macos.result }} mac-hosted=${{ needs.macos.result }} rtx=${{ needs.rtx.result }}
           # Checks that run beside the shards; a skipped one did not run.
-          QA_PERIODIC_CHECKS: client.windows-playtest-launch=${{ needs.windows-playtest.result }}
+          QA_PERIODIC_CHECKS: client.windows-playtest-launch=${{ needs.windows-playtest.result }} skirmish.performance-software=${{ needs.skirmish-performance.result }}
           PARTIAL: ${{ needs.plan.outputs.partial }}
           SELECTED: ${{ needs.plan.outputs.selected }}
         run: |

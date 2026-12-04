@@ -265,6 +265,8 @@ jobs:
           python3 scripts/test_check_test_layout.py
           python3 scripts/check-skirmish-boundaries.py
           python3 scripts/test_check_skirmish_boundaries.py
+          python3 scripts/test_check_skirmish_performance.py
+          python3 scripts/check-skirmish-performance.py payload
           python3 scripts/check-ui-glyphs.py
           python3 scripts/test_check_ui_glyphs.py
           python3 scripts/test_count_loc.py
@@ -596,6 +598,13 @@ jobs:
             cargo test --locked --manifest-path "crates/skirmish-$crate/Cargo.toml"
             cargo clippy --locked --no-deps --all-targets --manifest-path "crates/skirmish-$crate/Cargo.toml" -- -D warnings
           done
+      - name: Skirmish server performance gate (release host, 1/64/256 bot matches)
+        # docs/operations/skirmish-performance.md: tick cost and bytes per player
+        # against scripts/skirmish-performance-budgets.json; about two minutes.
+        if: ${{ matrix.leg == 'checks' }}
+        env:
+          CARGO_TARGET_DIR: target
+        run: bash scripts/skirmish-performance.sh server "$RUNNER_TEMP/skirmish-performance"
       - name: Skirmish mode client on the engine (session, socket, headless playtest)
         if: ${{ matrix.leg == 'checks' }}
         env:
