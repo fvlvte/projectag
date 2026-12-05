@@ -2,11 +2,13 @@
 """Shared Cloudflare R2 S3 (SigV4) client for GitHub zip publish and CDN sync."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import http.client
 import os
 import sys
+import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -18,6 +20,10 @@ DENIED_STATUS = (401, 403, 501)
 DEFAULT_ACCOUNT_ID = "d9513a4189039ef82fa87e6a03465344"
 DEFAULT_REGION = "auto"
 MAX_SINGLE_PUT = 5 * 1024 * 1024 * 1024
+MULTIPART_THRESHOLD = 64 * 1024 * 1024
+MULTIPART_PART_SIZE = 16 * 1024 * 1024
+REQUEST_ATTEMPTS = 5
+RETRY_STATUSES = (408, 429, 500, 502, 503, 504)
 PRESIGN_SECONDS = 7 * 24 * 60 * 60
 DEFAULT_MAX_BYTES = 10_000_000_000
 # Cloudflare's free tier is per ACCOUNT, summed over every bucket below; no
@@ -386,6 +392,8 @@ class R2Client:
             self._conn = http.client.HTTPSConnection(self.host, timeout=timeout)
         else:
             self._conn.timeout = timeout
+            if self._conn.sock is not None:
+                self._conn.sock.settimeout(timeout)
         return self._conn
 
     def _path(self, key: str | None, *, root: bool = False) -> tuple[str, str]:
@@ -409,53 +417,77 @@ class R2Client:
         timeout: int = 1800,
         root: bool = False,
     ) -> tuple[int, bytes, dict[str, str]]:
-        now = utc_now()
-        amz_date = now.strftime("%Y%m%dT%H%M%SZ")
-        datestamp = now.strftime("%Y%m%d")
         canonical_uri, path = self._path(key, root=root)
-        headers = {
-            "host": self.host,
-            "x-amz-date": amz_date,
-            "x-amz-content-sha256": payload_hash,
-        }
-        if extra_headers:
-            headers.update(extra_headers)
-        headers["authorization"] = authorization_header(
-            access_key=self.access_key,
-            secret=self.secret,
-            region=self.region,
-            amz_date=amz_date,
-            datestamp=datestamp,
-            method=method,
-            canonical_uri=canonical_uri,
-            query=query,
-            headers=headers,
-            payload_hash=payload_hash,
-        )
         target = path
         qs = canonical_query(query)
         if qs:
             target = f"{path}?{qs}"
-        last_error: Exception | None = None
-        for attempt in range(2):
-            conn = self._connect(timeout)
+        replayable = body is None or isinstance(body, (bytes, bytearray, str, memoryview))
+        position = None
+        if not replayable:
             try:
+                position = body.tell()
+                body.seek(position)
+                replayable = True
+            except (AttributeError, OSError, ValueError):
+                pass
+        # Initiation is not idempotent: a lost POST response has no upload ID
+        # to abort. Completion is also left to the caller's failure cleanup.
+        attempts = REQUEST_ATTEMPTS if replayable and method in ("GET", "HEAD", "PUT", "DELETE") else 1
+        label = f"R2 {method} {key or self.bucket}"
+        if query and "partNumber" in query:
+            label += f" part {query['partNumber']}"
+        if method == "PUT" and body is not None:
+            # Do not risk a large body on a keep-alive left idle during local
+            # hashing, another upload, or a preceding HEAD request.
+            self.close()
+        last_error = ""
+        for attempt in range(attempts):
+            now = utc_now()
+            amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+            headers = {
+                "host": self.host,
+                "x-amz-date": amz_date,
+                "x-amz-content-sha256": payload_hash,
+            }
+            if extra_headers:
+                headers.update(extra_headers)
+            headers["authorization"] = authorization_header(
+                access_key=self.access_key,
+                secret=self.secret,
+                region=self.region,
+                amz_date=amz_date,
+                datestamp=now.strftime("%Y%m%d"),
+                method=method,
+                canonical_uri=canonical_uri,
+                query=query,
+                headers=headers,
+                payload_hash=payload_hash,
+            )
+            try:
+                conn = self._connect(timeout)
                 conn.request(method, target, body=body, headers=headers)
                 response = conn.getresponse()
                 data = response.read()
                 response_headers = {k.lower(): v for k, v in response.getheaders()}
-                return response.status, data, response_headers
+                if response.status not in RETRY_STATUSES or attempts == 1:
+                    return response.status, data, response_headers
+                last_error = f"HTTP {response.status}: {data[:500]!r}"
             except (http.client.HTTPException, OSError) as exc:
-                last_error = exc
-                self.close()
-                if attempt == 0 and hasattr(body, "seek"):
-                    try:
-                        body.seek(0)
-                    except OSError:
-                        break
-                elif attempt == 0 and body is not None:
-                    break
-        die(f"R2 {method} {key or self.bucket} failed: {last_error}")
+                last_error = str(exc)
+            self.close()
+            if attempt + 1 == attempts:
+                break
+            if position is not None:
+                try:
+                    body.seek(position)
+                except (OSError, ValueError) as exc:
+                    die(f"{label} cannot rewind body after attempt {attempt + 1}: {exc}")
+            delay = 2 ** attempt
+            log(f"{label} retry {attempt + 2}/{attempts} in {delay}s: {last_error}")
+            time.sleep(delay)
+        noun = "attempt" if attempts == 1 else "attempts"
+        die(f"{label} failed after {attempts} {noun}: {last_error}")
 
     def put_file(
         self,
@@ -474,7 +506,7 @@ class R2Client:
         `Content-Encoding: br` and R2 serves the header verbatim."""
         size = os.path.getsize(path)
         if size > MAX_SINGLE_PUT:
-            die(f"{path} is {size} bytes; single PutObject max is {MAX_SINGLE_PUT}")
+            die(f"{path} is {size} bytes; supported upload max is {MAX_SINGLE_PUT}")
         payload_hash = sha256 or file_sha256(path)
         extra = {
             "content-type": content_type,
@@ -488,6 +520,10 @@ class R2Client:
         if metadata:
             for name, value in metadata.items():
                 extra[f"x-amz-meta-{name}"] = value
+        if size >= MULTIPART_THRESHOLD:
+            self._put_multipart(key, path, extra, payload_hash)
+            log(f"uploaded s3://{self.bucket}/{key} ({size} bytes)")
+            return
         with open(path, "rb") as handle:
             status, body, _headers = self.request(
                 "PUT",
@@ -507,6 +543,86 @@ class R2Client:
                 )
             die(f"PutObject {key} HTTP {status}: {body[:500]!r}{hint}")
         log(f"uploaded s3://{self.bucket}/{key} ({size} bytes)")
+
+    def _put_multipart(
+        self, key: str, path: str, object_headers: dict[str, str], payload_hash: str
+    ) -> None:
+        extra = dict(object_headers)
+        extra["content-length"] = "0"
+        status, body, _headers = self.request(
+            "POST", key, query={"uploads": ""}, extra_headers=extra, payload_hash=EMPTY_SHA256
+        )
+        if status != 200:
+            die(f"CreateMultipartUpload {key} HTTP {status}: {body[:500]!r}")
+        try:
+            result = ET.fromstring(body)
+        except ET.ParseError as exc:
+            die(f"CreateMultipartUpload {key} returned invalid XML: {exc}")
+        upload_id = next(
+            (node.text for node in result.iter() if localname(node.tag) == "UploadId"),
+            None,
+        )
+        if not upload_id:
+            die(f"CreateMultipartUpload {key} returned no UploadId")
+        try:
+            parts = ET.Element("CompleteMultipartUpload")
+            digest = hashlib.sha256()
+            part_digests = bytearray()
+            number = 0
+            with open(path, "rb") as handle:
+                while data := handle.read(MULTIPART_PART_SIZE):
+                    number += 1
+                    digest.update(data)
+                    md5 = hashlib.md5(data, usedforsecurity=False)
+                    status, body, headers = self.request(
+                        "PUT", key,
+                        query={"uploadId": upload_id, "partNumber": str(number)},
+                        extra_headers={
+                            "content-length": str(len(data)),
+                            "content-md5": base64.b64encode(md5.digest()).decode("ascii"),
+                        },
+                        body=data,
+                        payload_hash=hashlib.sha256(data).hexdigest(),
+                        timeout=300,
+                    )
+                    if status != 200:
+                        die(f"UploadPart {key} part {number} HTTP {status}: {body[:500]!r}")
+                    etag = headers.get("etag", "")
+                    if etag.strip('"') != md5.hexdigest():
+                        die(f"UploadPart {key} part {number} ETag mismatch: {etag!r}")
+                    part = ET.SubElement(parts, "Part")
+                    ET.SubElement(part, "PartNumber").text = str(number)
+                    ET.SubElement(part, "ETag").text = etag
+                    part_digests.extend(md5.digest())
+            if digest.hexdigest() != payload_hash:
+                die(f"MultipartUpload {key} source SHA256 changed; refusing completion")
+            data = ET.tostring(parts, encoding="utf-8")
+            status, body, _headers = self.request(
+                "POST", key, query={"uploadId": upload_id},
+                extra_headers={"content-type": "application/xml", "content-length": str(len(data))},
+                body=data, payload_hash=hashlib.sha256(data).hexdigest(),
+            )
+            if status != 200:
+                die(f"CompleteMultipartUpload {key} HTTP {status}: {body[:500]!r}")
+            try:
+                result = ET.fromstring(body)
+            except ET.ParseError as exc:
+                die(f"CompleteMultipartUpload {key} returned invalid XML: {exc}")
+            if localname(result.tag) != "CompleteMultipartUploadResult":
+                die(f"CompleteMultipartUpload {key} failed: {body[:500]!r}")
+            etag = next(
+                (node.text or "" for node in result.iter() if localname(node.tag) == "ETag"), ""
+            )
+            expected = f"{hashlib.md5(part_digests, usedforsecurity=False).hexdigest()}-{number}"
+            if etag.strip('"') != expected:
+                die(f"CompleteMultipartUpload {key} ETag mismatch: {etag!r}")
+        except BaseException:
+            self.close()
+            try:
+                self.abort_multipart_upload(key, upload_id)
+            except (Exception, SystemExit) as exc:
+                log(f"warning: multipart cleanup failed for {key}: {exc}; incomplete upload may remain")
+            raise
 
     def copy_object(
         self,
