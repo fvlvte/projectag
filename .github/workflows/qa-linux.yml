@@ -108,7 +108,6 @@ jobs:
               - 'qa/scenarios/world-content/editor-emberdawn-atmosphere.toml'
             backend:
               - 'backend/**'
-              - 'crates/actors-core/**'
               # projectag-core's build.rs embeds the authored content.
               - 'assets/content/**'
               # The job drives agx's backend harnesses and catalogued scenarios.
@@ -718,17 +717,11 @@ jobs:
         run: |
           python3 backend/scripts/check-product-boundaries.py
           cargo check --locked --manifest-path backend/Cargo.toml --no-default-features \
-            --features auth-service/actors,api-gateway/actors,config-service/actors \
-            -p api-gateway -p auth-service -p wallet-service -p store-service \
-            -p config-service -p live-ingest-service -p chess-service -p migrator
-          cargo check --locked --manifest-path backend/Cargo.toml --no-default-features \
             --features auth-service/projectag,auth-service/harmony,api-gateway/projectag \
             -p api-gateway -p auth-service -p config-service -p projectag-service -p projectag-shard -p migrator
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.composition.gateway --id backend.composition.auth
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.auth-service.unit
           cargo test --manifest-path backend/Cargo.toml -p config-service --no-default-features
-          cargo test --manifest-path backend/Cargo.toml -p config-service --no-default-features --features actors
-          cargo test --manifest-path backend/Cargo.toml -p live-ingest-service -- transport_tests::transport_loss_and_verified_room_replacement --exact
       - name: Shipped service image leaves hosted admission off
         if: ${{ matrix.leg == 'checks' }}
         run: python3 scripts/ci-hosted-admission-guards.py
@@ -740,6 +733,10 @@ jobs:
           cargo clippy --locked --manifest-path backend/Cargo.toml -p actors360-common --features projectag-web --all-targets -- -D warnings
           cargo test --manifest-path backend/Cargo.toml -p runtime-diagnostics --features diagnostics-system
           cargo test --manifest-path backend/Cargo.toml -p identity-policy --features server-reservations
+      - name: Shared account and gateway HTTP journeys
+        if: ${{ matrix.leg == 'checks' }}
+        timeout-minutes: 60
+        run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.shared-journeys
       - name: Shared-core authority tests
         if: ${{ matrix.leg == 'authority' }}
         run: cargo test --manifest-path backend/Cargo.toml -p projectag-core --features authority,schema
@@ -856,8 +853,7 @@ jobs:
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id backend.harmony-clippy --id backend.harmony-gateway \
-            --id backend.chess-core --id backend.payments --id backend.proto-events \
-            --id backend.migrator-versions --id backend.live-ingest
+            --id backend.payments --id backend.migrator-versions
       - name: Exchange harness (bank, mail, trade receipts)
         if: ${{ matrix.leg == 'harnesses' }}
         run: cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa backend exchange --output "$RUNNER_TEMP/qa-backend/exchange"
@@ -900,7 +896,6 @@ jobs:
         timeout-minutes: 90
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
-            --id backend.chess-service-database \
             --id backend.projectag-service.delivery \
             --id backend.projectag-ownership-database \
             --id backend.projectag-characters \
