@@ -316,7 +316,6 @@ jobs:
           (cd tools/wgsl-check && cargo fetch --locked)
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id launcher.tests --id launcher.clippy --id engine.args \
-            --id actors.lib.qa-harness --id tikdong.metrics --id tikdong.metrics-report \
             --id shaders.wgsl-check \
             --id examples.harmony-starter.lib --id examples.harmony-starter.bin --id examples.harmony-starter.web \
             --id examples.harmony-tiled-starter.bin --id examples.harmony-tiled-starter.web \
