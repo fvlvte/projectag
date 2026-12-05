@@ -733,10 +733,6 @@ jobs:
           cargo clippy --locked --manifest-path backend/Cargo.toml -p actors360-common --features projectag-web --all-targets -- -D warnings
           cargo test --manifest-path backend/Cargo.toml -p runtime-diagnostics --features diagnostics-system
           cargo test --manifest-path backend/Cargo.toml -p identity-policy --features server-reservations
-      - name: Shared account and gateway HTTP journeys
-        if: ${{ matrix.leg == 'checks' }}
-        timeout-minutes: 60
-        run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.shared-journeys
       - name: Shared-core authority tests
         if: ${{ matrix.leg == 'authority' }}
         run: cargo test --manifest-path backend/Cargo.toml -p projectag-core --features authority,schema
@@ -845,6 +841,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Harness tools present
         run: command -v initdb pg_ctl createdb psql
+      - name: Shared account and gateway HTTP journeys
+        if: ${{ matrix.leg == 'harnesses' }}
+        timeout-minutes: 60
+        run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.shared-journeys
       - name: Harmony product boundary
         if: ${{ matrix.leg == 'harnesses' }}
         run: cargo test --locked --manifest-path backend/Cargo.toml -p harmony -p harmony-web
