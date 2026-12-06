@@ -450,7 +450,7 @@ jobs:
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: |
           set -euo pipefail
-          for root in . backend tools/agx tools/wgsl-check examples/moonlight-counter examples/harmony-games examples/harmony-starter examples/harmony-tiled-starter crates/harmony-game-rules crates/product-start crates/skirmish-rules crates/skirmish-proto crates/skirmish-bots crates/skirmish-match crates/skirmish-service crates/skirmish-client examples/harmony-crab-courier roblox/abi roblox/bevy-probe roblox/engine-probe roblox/client; do
+          for root in . backend tools/agx tools/wgsl-check examples/moonlight-counter examples/harmony-games examples/harmony-starter examples/harmony-tiled-starter crates/harmony-game-rules crates/product-start crates/skirmish-rules crates/skirmish-proto crates/skirmish-bots crates/skirmish-match crates/skirmish-service crates/skirmish-client examples/harmony-crab-courier roblox/abi roblox/bevy-probe roblox/engine-probe roblox/client roblox/skirmish; do
             echo "== cargo fmt --check ($root)"
             (cd "$root" && cargo fmt --check)
           done
