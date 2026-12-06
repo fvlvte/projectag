@@ -358,8 +358,9 @@ jobs:
         run: python3 scripts/check-qa-homes.py --report
       - name: Registered Python and Node unit checks
         # checks.toml ids no other step runs: Harmony tooling, Shores and
-        # asset producers, hosted QA helpers and two Node bridges. Slower
-        # generator suites run in qa-periodic instead.
+        # asset producers, hosted QA helpers, two Node bridges and the Roblox
+        # clients' renderer-free graphs. Slower generator suites run in
+        # qa-periodic instead.
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
@@ -375,7 +376,8 @@ jobs:
             --id py.qa-hosted-drafts --id py.qa-gate-workflows --id py.harness2 --id py.crowd-load \
             --id mobile.startup.security --id backend.delivery-counts --id client.studio-model-drop-bridge \
             --id py.moonlight-web-fetch --id py.asset-tags-migration --id py.qa-hosted-model-import \
-            --id py.qa-pickplace --id py.ground-mix --id py.audio-pipeline --id vendor.bevy-render.browser-gl
+            --id py.qa-pickplace --id py.ground-mix --id py.audio-pipeline --id vendor.bevy-render.browser-gl \
+            --id roblox.renderer-free
       - name: Tool assertion and deployment contracts
         run: >-
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml --
