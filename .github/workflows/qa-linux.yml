@@ -537,6 +537,10 @@ jobs:
           toolchain: "1.99.1"
           targets: wasm32-unknown-unknown
           components: clippy
+      # One cache per leg: the legs build different feature sets and targets,
+      # and a key is saved only once, by the first leg to finish. On one
+      # shared key the checks leg restored another leg's target and compiled
+      # about 3,700 units (42 of its 66 minutes) on every run.
       - uses: Swatinem/rust-cache@v2
         continue-on-error: true
         with:
@@ -544,6 +548,7 @@ jobs:
             . -> target
             backend -> target
           prefix-key: qa-linux-core
+          key: ${{ matrix.leg }}
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Deterministic world generation parity and portable core
