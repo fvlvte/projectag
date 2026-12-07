@@ -56,9 +56,45 @@ env:
   CARGO_BUILD_WARNINGS: deny
 
 jobs:
+  proven:
+    # Owner, 2026-12-07: the merge train runs this workflow on train/<name>
+    # (workflow_dispatch) and fast-forwards master to the exact commit it
+    # passed. That commit's master push skips every other job when the train
+    # run is green and the push changes no cache key input (master writes the
+    # caches every branch restores). Any other event, a missing or red train
+    # run, or an error runs every job. .github/scripts/proven-by-train.py;
+    # docs/operations/master-ci.md.
+    name: proven by the train
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      proven: ${{ steps.proof.outputs.proven }}
+      run_url: ${{ steps.proof.outputs.run_url }}
+    steps:
+      - uses: actions/checkout@v7
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Look for the train run of this commit
+        id: proof
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        # A failure here is a full run, never a skip.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          # What the rust-cache keys of this workflow hash.
+          CACHE_INPUTS: >-
+            Cargo.lock Cargo.toml rust-toolchain rust-toolchain.toml .cargo/
+            .github/actions/ .github/workflows/qa-linux.yml
+        run: python3 .github/scripts/proven-by-train.py
+
   changes:
     # Heavy jobs run only when their inputs changed; `static` always runs.
     name: changed paths
+    needs: proven
+    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -146,6 +182,8 @@ jobs:
 
   static:
     name: static (docs, node, catalogue, content)
+    needs: proven
+    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -282,6 +320,7 @@ jobs:
           python3 scripts/test_check_public_messages.py
           python3 scripts/test_ci_hosted_admission_guards.py
           python3 scripts/test_resolve_dispatch_pr.py
+          python3 scripts/test_proven_by_train.py
           python3 scripts/test_upload_paperclip_qa_summary.py
           python3 scripts/test_paperclip_human_qa.py
           python3 scripts/test_paperclip_issue.py
@@ -1356,9 +1395,11 @@ jobs:
 
   master-gate:
     # One result per master commit, which `agx ci status` and the CI watcher
-    # read. A deploy requires master-packages instead (github::require_green).
+    # read. A deploy requires master-packages instead
+    # (github::select_packages_run). A push the train proved passes with the
+    # link to the train run that passed every job on the same commit.
     name: master gate
-    needs: [changes, static, core, backend, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
+    needs: [proven, changes, static, core, backend, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
     if: ${{ always() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1366,8 +1407,14 @@ jobs:
       - name: Every job passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          PROVEN: ${{ needs.proven.outputs.proven }}
+          PROVEN_BY: ${{ needs.proven.outputs.run_url }}
         run: |
           echo "job results: $RESULTS"
+          if [ "$PROVEN" = true ]; then
+            echo "proven by the train run $PROVEN_BY"
+            exit 0
+          fi
           for result in $RESULTS; do
             [ "$result" = success ] || { echo "master gate failed"; exit 1; }
           done

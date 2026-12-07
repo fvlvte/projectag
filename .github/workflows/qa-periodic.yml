@@ -492,9 +492,11 @@ jobs:
   rtx-pack:
     name: rtx pack
     needs: plan
-    # The newest private Windows QA pack a push already built, so the sweep
-    # builds none. Skipped while the owner's GPU runner is off, and when a
-    # partial dispatch did not name rtx.
+    # The newest private Windows QA pack a master commit already has, so the
+    # sweep builds none: a master push run's, or the merge train's run on
+    # train/* when its commit is on master (a master push the train proved
+    # builds no pack). Skipped while the owner's GPU runner is off, and when
+    # a partial dispatch did not name rtx.
     if: ${{ needs.plan.result == 'success' && needs.plan.outputs.rtx == 'true' && vars.GPU_RUNNER_AVAILABLE == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -506,9 +508,18 @@ jobs:
       - name: Find the newest pack
         id: find
         run: |
-          run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=projectag-qa-windows-pack&per_page=30" \
-            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "master")][0].workflow_run.id')"
-          test -n "$run_id" && test "$run_id" != null
+          set -euo pipefail
+          candidates="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=projectag-qa-windows-pack&per_page=30" \
+            --jq '.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id and ((.workflow_run.head_branch // "") as $b | $b == "master" or ($b | startswith("train/")))) | "\(.workflow_run.id) \(.workflow_run.head_branch) \(.workflow_run.head_sha)"')"
+          run_id=""
+          while read -r id branch sha; do
+            [ -n "$id" ] || continue
+            if [ "$branch" = master ]; then run_id="$id"; break; fi
+            # A train commit counts once master contains it.
+            status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...master" --jq .status)" || continue
+            if [ "$status" = identical ] || [ "$status" = ahead ]; then run_id="$id"; break; fi
+          done <<< "$candidates"
+          test -n "$run_id"
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
 
   rtx:

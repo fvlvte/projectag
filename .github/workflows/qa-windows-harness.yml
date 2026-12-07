@@ -40,8 +40,51 @@ permissions:
 # gh variable set GPU_RUNNER_AVAILABLE --body false
 # workflow_dispatch full_gpu=true explicitly requests the full suite as well.
 jobs:
+  proven:
+    # Owner, 2026-12-07: the merge train runs this workflow on train/<name>
+    # (workflow_dispatch) and fast-forwards master to the exact commit it
+    # passed. That commit's master push skips every other job when the train
+    # run is green and the push changes no cache key input (master writes the
+    # caches every branch restores). Any other event, a missing or red train
+    # run, or an error runs every job. .github/scripts/proven-by-train.py;
+    # docs/operations/master-ci.md.
+    name: proven by the train
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      proven: ${{ steps.proof.outputs.proven }}
+      run_url: ${{ steps.proof.outputs.run_url }}
+    steps:
+      - uses: actions/checkout@v7
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Look for the train run of this commit
+        id: proof
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        # A failure here is a full run, never a skip.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          # What the rust-cache key and the exact target/qa-pack key
+          # (.github/scripts/qa-windows-target-key.py: vendor/, the path
+          # crates the pack reaches outside crates/, lockfiles, toolchain,
+          # .cargo/config*) hash. scripts/test_proven_by_train.py keeps the
+          # crate list in step with that script.
+          CACHE_INPUTS: >-
+            Cargo.lock Cargo.toml rust-toolchain rust-toolchain.toml .cargo/
+            .github/actions/ .github/workflows/qa-windows-harness.yml
+            .github/scripts/qa-windows-target-key.py vendor/
+            backend/crates/identity-policy/ backend/crates/playtest-package/
+            backend/crates/projectag-core/ backend/crates/request-signing/
+            backend/crates/runtime-diagnostics/ tools/agx-core/
+        run: python3 .github/scripts/proven-by-train.py
+
   build-qa-pack:
-    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.label.name == 'qa-windows' || (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'qa-windows')) }}
+    needs: proven
+    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.label.name == 'qa-windows' || (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'qa-windows'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
