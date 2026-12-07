@@ -265,6 +265,7 @@ jobs:
           python3 scripts/check-skirmish-boundaries.py
           python3 scripts/test_check_skirmish_boundaries.py
           python3 roblox/scripts/tests/test_client_tools.py
+          python3 roblox/scripts/tests/test_size_tools.py
           python3 scripts/test_check_skirmish_performance.py
           python3 scripts/check-skirmish-performance.py payload
           python3 scripts/test_build_skirmish_web_assets.py
@@ -509,6 +510,7 @@ jobs:
         if: ${{ matrix.leg == 'checks' }}
         run: |
           cargo agx check --id worldforge.tests --id worldforge.no-std --id worldforge.wasm --id worldforge.clippy --id worldforge.json-isolation --id worldforge.fingerprint
+          cargo agx check --id worldforge.narrow-noise --id worldforge.narrow-noise-clippy --id worldforge.narrow-noise-wasm
       - name: Live world generation parity, Python against Rust (nightly)
         # Slow tier: both implementations on five 512-square cases, after the
         # checks it depends on (tests, json-isolation, fingerprint), about twelve
