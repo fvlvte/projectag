@@ -181,6 +181,10 @@ jobs:
               - '.github/workflows/qa-linux.yml'
 
   static:
+    # Two slow parts run beside this job, in static-worldforge and
+    # static-tools, so it stays far inside its limit: inline they took about
+    # 24 of its 36 to 45 minutes (run 48023370352 reached 45 on 2026-12-08).
+    # All three always run and feed the master gate and the report.
     name: static (docs, node, catalogue, content)
     needs: proven
     if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' }}
@@ -366,18 +370,6 @@ jobs:
           python3 -B -W error scripts/test_shores_fresh_static.py
           python3 -B -W error scripts/test_shores_fresh_placement.py
           python3 -W error scripts/test_content_ids.py
-      # The worldforge suite (checks.toml py.worldforge) runs as two halves, each
-      # with its own limit: as one step it took about twelve minutes and passed
-      # fifteen on slow runners. worldforge_test_shards.py puts every
-      # test_worldforge_*.py file in exactly one half.
-      - name: World generator tests (worldforge), slow files
-        timeout-minutes: 15
-        run: |
-          python3 -B -W error scripts/worldforge_test_shards.py --shard slow
-      - name: World generator tests (worldforge), other files
-        timeout-minutes: 15
-        run: |
-          python3 -B -W error scripts/worldforge_test_shards.py --shard rest
       - name: Public PR title and body scan
         if: ${{ github.event_name == 'pull_request' || steps.dispatch_pr.outputs.number }}
         env:
@@ -419,28 +411,6 @@ jobs:
             --id py.moonlight-web-fetch --id py.asset-tags-migration --id py.qa-hosted-model-import \
             --id py.qa-pickplace --id py.ground-mix --id py.audio-pipeline --id vendor.bevy-render.browser-gl \
             --id roblox.renderer-free
-      - name: Tool assertion and deployment contracts
-        run: >-
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml --
-          check --id agx.tests --id agx.clippy --report "$RUNNER_TEMP/agx-check-static.json"
-      - name: Upload AGX check report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: agx-check-static
-          path: ${{ runner.temp }}/agx-check-static.json
-          if-no-files-found: warn
-          retention-days: 14
-      - name: Patch-note nano and deploy terminal flow
-        run: python3 tools/agx/tests/patchnotes_terminal.py --agx tools/agx/target/debug/agx --report "$RUNNER_TEMP/patchnotes-terminal.json"
-      - name: Upload patch-note terminal evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: patchnotes-terminal-evidence
-          path: ${{ runner.temp }}/patchnotes-terminal.*
-          if-no-files-found: warn
-          retention-days: 14
       - name: Content check
         run: cargo run --quiet --manifest-path backend/Cargo.toml -p projectag-core --bin content-check
       # The ledger, suppression and formatting gates run last and even after
@@ -497,6 +467,105 @@ jobs:
             echo "== cargo fmt --check ($root)"
             (cd "$root" && cargo fmt --check)
           done
+
+  static-worldforge:
+    # The worldforge Python suite (checks.toml py.worldforge) as two halves,
+    # each with its own limit: as one step it took about twelve minutes and
+    # passed fifteen on slow runners. worldforge_test_shards.py puts every
+    # test_worldforge_*.py file in exactly one half. One job, not a leg per
+    # half: both halves end with static and static-tools, so a second job
+    # would add to the push's job peak without shortening it. Pure Python: no
+    # Rust toolchain or cache.
+    name: static worldforge
+    needs: proven
+    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git-crypt
+      - name: Unlock git-crypt
+        run: |
+          test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
+          bash .github/scripts/git-crypt-unlock.sh
+      - name: World generator tests (worldforge), slow files
+        timeout-minutes: 15
+        run: |
+          python3 -B -W error scripts/worldforge_test_shards.py --shard slow
+      - name: World generator tests (worldforge), other files
+        timeout-minutes: 15
+        run: |
+          python3 -B -W error scripts/worldforge_test_shards.py --shard rest
+
+  static-tools:
+    # agx's own tests and clippy (checks.toml agx.tests, agx.clippy), then the
+    # patch-note terminal flow, which drives the agx binary they build.
+    name: static tools (agx tests, clippy, patch notes)
+    needs: proven
+    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git-crypt pkg-config libssl-dev nano python3-pil
+      - name: Unlock git-crypt
+        run: |
+          test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
+          bash .github/scripts/git-crypt-unlock.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.99.1"
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        continue-on-error: true
+        with:
+          workspaces: |
+            tools/agx -> target
+          prefix-key: qa-linux-static-tools
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Tool assertion and deployment contracts
+        run: >-
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml --
+          check --id agx.tests --id agx.clippy --report "$RUNNER_TEMP/agx-check-static.json"
+      - name: Upload AGX check report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: agx-check-static
+          path: ${{ runner.temp }}/agx-check-static.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Patch-note nano and deploy terminal flow
+        run: python3 tools/agx/tests/patchnotes_terminal.py --agx tools/agx/target/debug/agx --report "$RUNNER_TEMP/patchnotes-terminal.json"
+      - name: Upload patch-note terminal evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: patchnotes-terminal-evidence
+          path: ${{ runner.temp }}/patchnotes-terminal.*
+          if-no-files-found: warn
+          retention-days: 14
 
   core:
     # Six parallel legs of one job: the setup steps run in every leg and each
@@ -1414,7 +1483,7 @@ jobs:
     # (github::select_packages_run). A push the train proved passes with the
     # link to the train run that passed every job on the same commit.
     name: master gate
-    needs: [proven, changes, static, core, backend, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
+    needs: [proven, changes, static, static-worldforge, static-tools, core, backend, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
     if: ${{ always() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1436,7 +1505,7 @@ jobs:
 
   report:
     name: report to Paperclip
-    needs: [changes, static, core, backend, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
+    needs: [changes, static, static-worldforge, static-tools, core, backend, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
     # Master pushes have no Paperclip issue; `master gate` reports them.
     if: ${{ always() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
@@ -1448,8 +1517,8 @@ jobs:
       PAPERCLIP_QA_WORKFLOW: qa-linux
       # This is the automation gate into review, not final visual acceptance.
       # A product assertion, harness error or fixture panic fails the gate.
-      PAPERCLIP_QA_RESULT: ${{ (needs.changes.result == 'success' && needs.static.result == 'success' && ((github.event_name != 'pull_request' && needs.core.result == 'success' && needs.backend.result == 'success' && needs.client.result == 'success' && needs.windows-owned-files.result == 'success' && needs.ios-voice-io-race.result == 'success' && needs.api-gateway-live-spacing.result == 'success') || (github.event_name == 'pull_request' && (needs.core.result == 'success' || (needs.core.result == 'skipped' && needs.changes.outputs.rust == 'false')) && (needs.backend.result == 'success' || (needs.backend.result == 'skipped' && needs.changes.outputs.backend == 'false')) && (needs.client.result == 'success' || (needs.client.result == 'skipped' && needs.changes.outputs.client == 'false')) && (needs.windows-owned-files.result == 'success' || (needs.windows-owned-files.result == 'skipped' && needs.changes.outputs.client == 'false')) && (needs.ios-voice-io-race.result == 'success' || (needs.ios-voice-io-race.result == 'skipped' && needs.changes.outputs.client == 'false')) && (needs.api-gateway-live-spacing.result == 'success' || (needs.api-gateway-live-spacing.result == 'skipped' && needs.changes.outputs.backend == 'false'))))) && 'success' || 'failure' }}
-      PAPERCLIP_QA_JOBS: changes=${{ needs.changes.result }} static=${{ needs.static.result }} core=${{ needs.core.result }} backend=${{ needs.backend.result }} client=${{ needs.client.result }} windows-owned-files=${{ needs.windows-owned-files.result }} ios-voice-io-race=${{ needs.ios-voice-io-race.result }} api-gateway-live-spacing=${{ needs.api-gateway-live-spacing.result }} evidence=${{ needs.evidence.result }} client-fixtures=${{ needs.client.outputs.fixtures_outcome || 'not run' }}
+      PAPERCLIP_QA_RESULT: ${{ (needs.changes.result == 'success' && needs.static.result == 'success' && needs.static-worldforge.result == 'success' && needs.static-tools.result == 'success' && ((github.event_name != 'pull_request' && needs.core.result == 'success' && needs.backend.result == 'success' && needs.client.result == 'success' && needs.windows-owned-files.result == 'success' && needs.ios-voice-io-race.result == 'success' && needs.api-gateway-live-spacing.result == 'success') || (github.event_name == 'pull_request' && (needs.core.result == 'success' || (needs.core.result == 'skipped' && needs.changes.outputs.rust == 'false')) && (needs.backend.result == 'success' || (needs.backend.result == 'skipped' && needs.changes.outputs.backend == 'false')) && (needs.client.result == 'success' || (needs.client.result == 'skipped' && needs.changes.outputs.client == 'false')) && (needs.windows-owned-files.result == 'success' || (needs.windows-owned-files.result == 'skipped' && needs.changes.outputs.client == 'false')) && (needs.ios-voice-io-race.result == 'success' || (needs.ios-voice-io-race.result == 'skipped' && needs.changes.outputs.client == 'false')) && (needs.api-gateway-live-spacing.result == 'success' || (needs.api-gateway-live-spacing.result == 'skipped' && needs.changes.outputs.backend == 'false'))))) && 'success' || 'failure' }}
+      PAPERCLIP_QA_JOBS: changes=${{ needs.changes.result }} static=${{ needs.static.result }} static-worldforge=${{ needs.static-worldforge.result }} static-tools=${{ needs.static-tools.result }} core=${{ needs.core.result }} backend=${{ needs.backend.result }} client=${{ needs.client.result }} windows-owned-files=${{ needs.windows-owned-files.result }} ios-voice-io-race=${{ needs.ios-voice-io-race.result }} api-gateway-live-spacing=${{ needs.api-gateway-live-spacing.result }} evidence=${{ needs.evidence.result }} client-fixtures=${{ needs.client.outputs.fixtures_outcome || 'not run' }}
       PAPERCLIP_QA_REQUIRED_ARTIFACTS: ${{ format('{0} {1}', needs.client.result != 'skipped' && 'projectag-qa-linux-evidence' || '', needs.backend.result != 'skipped' && 'projectag-qa-backend-evidence' || '') }}
       PAPERCLIP_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       PAPERCLIP_PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
