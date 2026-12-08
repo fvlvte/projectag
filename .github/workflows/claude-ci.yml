@@ -27,6 +27,13 @@ env:
 jobs:
   linux:
     if: startsWith(github.ref_name, 'claude/ci/')
+    # `ghci.py --shards N` commits "ci-shards-N: <label>": N parallel jobs, each running the command with
+    # GHCI_SHARD_INDEX=i of GHCI_SHARD_COUNT=N (ci/agx-shard.py splits an agx plan). Any other commit: one job, "linux".
+    name: ${{ matrix.shard == 0 && 'linux' || format('linux {0}', matrix.shard) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(startsWith(github.event.head_commit.message, 'ci-shards-2:') && '[1,2]' || startsWith(github.event.head_commit.message, 'ci-shards-3:') && '[1,2,3]' || startsWith(github.event.head_commit.message, 'ci-shards-4:') && '[1,2,3,4]' || startsWith(github.event.head_commit.message, 'ci-shards-5:') && '[1,2,3,4,5]' || startsWith(github.event.head_commit.message, 'ci-shards-6:') && '[1,2,3,4,5,6]' || startsWith(github.event.head_commit.message, 'ci-shards-7:') && '[1,2,3,4,5,6,7]' || startsWith(github.event.head_commit.message, 'ci-shards-8:') && '[1,2,3,4,5,6,7,8]' || '[0]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -61,16 +68,42 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.99.1"
+      - name: restore master build cache
+        id: mastercache
+        # Read-only (speed-ci 2026-12-07): qa-linux's core cache from master, the dependencies of the root and
+        # backend workspaces built by the same toolchain on the same runner path. Branch runs never write the
+        # Actions cache. The paths must equal rust-cache's own list, or the cache version differs and nothing matches.
+        # "[no-master-cache]" in the ghci label skips it (a baseline, or a run that must not see master's build).
+        if: ${{ !contains(github.event.head_commit.message, '[no-master-cache]') }}
+        continue-on-error: true
+        timeout-minutes: 15
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /home/runner/.cargo/bin
+            /home/runner/.cargo/.crates.toml
+            /home/runner/.cargo/.crates2.json
+            /home/runner/.cargo/registry
+            /home/runner/.cargo/git
+            /home/runner/work/projectag/projectag/target
+            /home/runner/work/projectag/projectag/backend/target
+          key: claude-ci-restores-only
+          restore-keys: |
+            qa-linux-core-checks-core-Linux-x64-
+            qa-linux-core-core-Linux-x64-
       - name: run
         env:
           GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
           GH_TOKEN: ${{ github.token }}
+          GHCI_SHARD_INDEX: ${{ matrix.shard }}
+          GHCI_SHARD_COUNT: ${{ strategy.job-total }}
+          GHCI_MASTER_CACHE: ${{ steps.mastercache.outputs.cache-matched-key }}
         run: bash .github/scripts/claude-ci-run.sh
       - name: upload cache
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cache
+          name: ${{ matrix.shard == 0 && 'cache' || format('cache-{0}', matrix.shard) }}
           path: ci-cache.enc
           retention-days: 7
           compression-level: 0
@@ -79,7 +112,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: results
+          name: ${{ matrix.shard == 0 && 'results' || format('results-{0}', matrix.shard) }}
           path: results.age
           retention-days: 1
           if-no-files-found: ignore
