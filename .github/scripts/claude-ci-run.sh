@@ -26,8 +26,16 @@ export PROJECTAG_QA_UNVERIFIED_SOURCE_PREFIXES="${PROJECTAG_QA_UNVERIFIED_SOURCE
 printf '%032d\n' 0 > backend/deploy/download.token; printf 'placeholder-0000\n' > backend/deploy/download.password; printf '%032d\n' 0 > backend/deploy/inbox-tool.token
 # the release identity carries a real release seed: keep only its public version fields, swap the key for a fixed dummy (all-zero is rejected by ReleaseIdentity::parse)
 python3 -c 'import json; p="backend/deploy/release-identity.json"; d=json.load(open(p)); d["signing_key"]="01"*32; open(p,"w").write(json.dumps(d))'
-# one target dir for every workspace (root, backend, tools/agx), so one cache serves the run
+# one target dir for every workspace (root, backend, tools/agx), so one cache serves the run. Lane scripts name
+# "$CARGO_TARGET_DIR/release/engine" and the like, so it stays exported; .claude-ci/bin/agx-shard.py removes it for
+# `cargo agx check`, which then builds each workspace in its own target dir (the root's is this same path).
 export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" CARGO_BUILD_JOBS="$NPROC" CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
+# Sharded runs (ghci.py --shards N) set GHCI_SHARD_INDEX 1..N; an ordinary run is shard 1 of 1, so a script's
+# "only once" legs ([ "$GHCI_SHARD_INDEX" = 1 ]) run there too.
+if [ "${GHCI_SHARD_INDEX:-0}" = 0 ]; then export GHCI_SHARD_INDEX=1 GHCI_SHARD_COUNT=1; else export GHCI_SHARD_INDEX GHCI_SHARD_COUNT; fi
+echo "shard $GHCI_SHARD_INDEX of $GHCI_SHARD_COUNT"
+# The workflow restored master's qa-linux core cache (read-only) before this script; the encrypted cache below adds to it.
+[ -n "${GHCI_MASTER_CACHE:-}" ] && echo "master cache restored: $GHCI_MASTER_CACHE" || echo "master cache: none matched"
 cache_run="$(jq -r '.cache_run // ""' .claude-ci/meta.json)"; save="$(jq -r '.save_cache // false' .claude-ci/meta.json)"
 if [ -n "$cache_run" ]; then
   mkdir -p "$R/cache"
@@ -49,7 +57,7 @@ echo $(( $(date +%s) - start )) > "$R/results/seconds"
 cd "$GITHUB_WORKSPACE"
 if [ "$save" = true ]; then
   rm -rf "$CARGO_TARGET_DIR/debug/incremental"
-  keep=(); for p in "$HOME/.cargo/registry/index" "$HOME/.cargo/registry/cache" "$HOME/.cargo/git" "$CARGO_TARGET_DIR"; do [ -e "$p" ] && keep+=("${p#/}"); done
+  keep=(); for p in "$HOME/.cargo/registry/index" "$HOME/.cargo/registry/cache" "$HOME/.cargo/git" "$CARGO_TARGET_DIR" "$GITHUB_WORKSPACE/backend/target" "$GITHUB_WORKSPACE/tools/agx/target"; do [ -e "$p" ] && keep+=("${p#/}"); done
   tar -c -C / "${keep[@]}" | zstd -q -T0 -3 | "$OPENSSL" "${ENC[@]}" -salt -out ci-cache.enc && SIZE ci-cache.enc > "$R/results/cache_bytes"
 fi
 df -h > "$R/results/df.txt" 2>&1
