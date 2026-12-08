@@ -665,8 +665,18 @@ jobs:
           cargo check --locked --manifest-path examples/harmony-games/Cargo.toml --target wasm32-unknown-unknown --features web-webgpu --bin harmony-games
       - name: Engine and launcher package boundaries
         if: ${{ matrix.leg == 'checks' }}
+        # The guard (tools/agx/tests/engine_packages.rs) reads these workspaces
+        # offline, for the host, wasm32, Android and iOS. Fetch each one for
+        # every target first. The guard must not depend on whatever a cache
+        # happens to hold: on 2026-12-08 a cold per-leg cache lacked the
+        # Android and wasm32 crates.
         run: |
-          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          set -euo pipefail
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path examples/moonlight-counter/Cargo.toml
+          cargo fetch --locked --manifest-path examples/harmony-games/Cargo.toml
+          cargo fetch --locked --manifest-path examples/harmony-starter/Cargo.toml
+          cargo fetch --locked --manifest-path examples/harmony-tiled-starter/Cargo.toml
           cargo test --locked --manifest-path tools/agx/Cargo.toml --features engine-checks --test engine_packages
       - name: Knurwy internal native shell
         if: ${{ matrix.leg == 'checks' }}
