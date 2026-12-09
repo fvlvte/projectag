@@ -309,6 +309,8 @@ jobs:
           python3 roblox/scripts/tests/test_client_tools.py
           python3 roblox/scripts/tests/test_size_tools.py
           python3 roblox/scripts/tests/test_title.py
+          python3 roblox/scripts/tests/test_assets.py
+          python3 roblox/scripts/assets.py check
           python3 roblox/compiler/scripts/tests/test_scripts.py
           python3 scripts/test_check_skirmish_performance.py
           python3 scripts/check-skirmish-performance.py payload
