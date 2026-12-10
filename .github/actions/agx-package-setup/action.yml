@@ -54,7 +54,7 @@ runs:
         if [ "$RUNNER_OS" = macOS ]; then
           HOMEBREW_NO_AUTO_UPDATE=1 brew install git-crypt
         else
-          sudo apt-get update
+          bash .github/scripts/apt-update.sh
           sudo apt-get install -y git-crypt
         fi
     - name: Unlock git-crypt

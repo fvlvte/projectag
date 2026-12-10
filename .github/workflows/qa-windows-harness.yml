@@ -106,7 +106,7 @@ jobs:
 
       - name: Install unlock and pack tools
         run: |
-          sudo apt-get update
+          bash .github/scripts/apt-update.sh
           sudo apt-get install -y git-crypt zip pkg-config libssl-dev cmake clang lld llvm rsync
 
       - name: MSVC-named LLVM shims for cargo-xwin

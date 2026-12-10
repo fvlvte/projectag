@@ -208,7 +208,7 @@ jobs:
         run: python3 .github/scripts/resolve-dispatch-pr.py
       - name: Install tools
         run: |
-          sudo apt-get update
+          bash .github/scripts/apt-update.sh
           sudo apt-get install -y git-crypt pkg-config libssl-dev nano python3-pil
       - name: Unlock git-crypt
         id: unlock
@@ -495,7 +495,7 @@ jobs:
           persist-credentials: false
       - name: Install tools
         run: |
-          sudo apt-get update
+          bash .github/scripts/apt-update.sh
           sudo apt-get install -y git-crypt
       - name: Unlock git-crypt
         run: |
@@ -527,7 +527,7 @@ jobs:
           persist-credentials: false
       - name: Install tools
         run: |
-          sudo apt-get update
+          bash .github/scripts/apt-update.sh
           sudo apt-get install -y git-crypt pkg-config libssl-dev nano python3-pil
       - name: Unlock git-crypt
         run: |
@@ -597,7 +597,7 @@ jobs:
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - name: Install build dependencies
         run: |
-          sudo apt-get update
+          bash .github/scripts/apt-update.sh
           sudo apt-get install -y git-crypt pkg-config libssl-dev cmake clang lld llvm nasm \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
             libx11-dev libxi-dev xvfb xauth \
@@ -940,7 +940,7 @@ jobs:
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - name: Install build dependencies and PostgreSQL
         run: |
-          sudo apt-get update
+          bash .github/scripts/apt-update.sh
           sudo apt-get install -y git-crypt pkg-config libssl-dev cmake clang lld llvm postgresql postgresql-contrib
           sudo systemctl stop postgresql || true
           echo "/usr/lib/postgresql/$(ls /usr/lib/postgresql | sort -V | tail -1)/bin" >> "$GITHUB_PATH"
@@ -1101,7 +1101,7 @@ jobs:
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - name: Install build dependencies, xvfb and Mesa
         run: |
-          sudo apt-get update
+          bash .github/scripts/apt-update.sh
           sudo apt-get install -y git-crypt pkg-config libssl-dev cmake clang lld llvm nasm \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
             libx11-dev libxi-dev \
@@ -1425,7 +1425,7 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies
         run: |
-          sudo apt-get update
+          bash .github/scripts/apt-update.sh
           sudo apt-get install -y git-crypt pkg-config libssl-dev cmake clang
       - name: Unlock git-crypt
         run: |
