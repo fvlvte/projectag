@@ -3,9 +3,6 @@
 # the prefix keeps only the newest few (R2_MAX_BYTES, default 2 GB, is the
 # backstop). The 10 GB free tier is per account: see scripts/r2-usage.py.
 #
-# GitHub private-repo asset redirects expire in about five minutes
-# (X-Amz-Expires=300). R2 is the durable anonymous download for Clippy.
-#
 #   .github/scripts/publish-r2-windows-zip.sh FILE.zip [TAG]
 #   .github/scripts/publish-r2-windows-zip.sh --dry-run FILE.zip [TAG]
 #

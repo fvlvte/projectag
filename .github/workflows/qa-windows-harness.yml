@@ -1,90 +1,30 @@
-# Private Windows client-harness evidence. This workflow never publishes a
-# qa-harness executable or QA pack to R2 / GitHub Releases. It runs when the
-# `qa-windows` label is added and on every later push to a labelled PR, so the
-# Paperclip QA gate (job report-paperclip) always has a run for the PR head.
-# Hosted smoke also runs on every master commit; `cargo agx deploy --from-ci` requires
-# that run to be green.
+# Windows client-harness evidence for an exact train commit.
 name: qa-windows-harness
-run-name: ${{ github.event.inputs.pr_number && format('pr_number={0}', github.event.inputs.pr_number) || github.event.pull_request.title || github.workflow }}
 
 on:
   push:
-    branches: [master]
+    branches: ['train/**']
   workflow_dispatch:
     inputs:
-      pr_number:
-        description: Same-repo pull request this run stands in for
-        required: false
-        default: ""
-        type: string
       full_gpu:
         description: Run full suite (enable only while the GPU runner is online)
         required: false
         default: false
         type: boolean
-  pull_request:
-    types: [labeled, synchronize]
 
 concurrency:
-  group: qa-windows-harness-${{ github.event_name == 'push' && github.sha || github.ref }}-${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.label.name == 'qa-windows' || (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'qa-windows'))) && 'eligible' || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'qa-windows' || (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'qa-windows')) }}
+  group: qa-windows-harness-${{ github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
-  # report-paperclip reads the PR labels/head and the qa-linux run for the gate.
-  pull-requests: read
-  actions: read
 
 # Enable scheduled GPU allocation only while SHADOW-8PBBGGEQ is online:
 # gh variable set GPU_RUNNER_AVAILABLE --body true
 # gh variable set GPU_RUNNER_AVAILABLE --body false
 # workflow_dispatch full_gpu=true explicitly requests the full suite as well.
 jobs:
-  proven:
-    # Owner, 2026-12-07: the merge train runs this workflow on train/<name>
-    # (workflow_dispatch) and fast-forwards master to the exact commit it
-    # passed. That commit's master push skips every other job when the train
-    # run is green and the push changes no cache key input (master writes the
-    # caches every branch restores). Any other event, a missing or red train
-    # run, or an error runs every job. .github/scripts/proven-by-train.py;
-    # docs/operations/master-ci.md.
-    name: proven by the train
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      proven: ${{ steps.proof.outputs.proven }}
-      run_url: ${{ steps.proof.outputs.run_url }}
-    steps:
-      - uses: actions/checkout@v7
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: Look for the train run of this commit
-        id: proof
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-        # A failure here is a full run, never a skip.
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          # What the rust-cache key and the exact target/qa-pack key
-          # (.github/scripts/qa-windows-target-key.py: vendor/, the path
-          # crates the pack reaches outside crates/, lockfiles, toolchain,
-          # .cargo/config*) hash. scripts/test_proven_by_train.py keeps the
-          # crate list in step with that script.
-          CACHE_INPUTS: >-
-            Cargo.lock Cargo.toml rust-toolchain rust-toolchain.toml .cargo/
-            .github/actions/ .github/workflows/qa-windows-harness.yml
-            .github/scripts/qa-windows-target-key.py vendor/
-            backend/crates/identity-policy/ backend/crates/playtest-package/
-            backend/crates/projectag-core/ backend/crates/request-signing/
-            backend/crates/runtime-diagnostics/ tools/agx-core/
-        run: python3 .github/scripts/proven-by-train.py
-
   build-qa-pack:
-    needs: proven
-    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.label.name == 'qa-windows' || (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'qa-windows'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -586,53 +526,29 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  report-paperclip:
+  windows-gate:
+    name: windows gate
     needs: [build-qa-pack, run-qa, run-qa-b, run-dx12, merge-evidence, run-qa-gpu]
-    # Runs even when the pack build failed (skipped run-qa): the gate comment
-    # must name a failed build, not stay silent.
-    if: ${{ always() && needs.build-qa-pack.result != 'skipped' && github.event_name != 'push' }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      PAPERCLIP_API_URL: ${{ secrets.PAPERCLIP_API_URL }}
-      PAPERCLIP_API_KEY: ${{ secrets.PAPERCLIP_API_KEY }}
-      PAPERCLIP_COMPANY_ID: ${{ secrets.PAPERCLIP_COMPANY_ID }}
-      PAPERCLIP_FALLBACK_ISSUE_ID: ${{ secrets.PAPERCLIP_WINDOWS_ISSUE_ID }}
-      PAPERCLIP_QA_WORKFLOW: qa-windows-harness
-      PAPERCLIP_QA_ARTIFACT: projectag-qa-windows-evidence
-      PAPERCLIP_QA_REQUIRED_ARTIFACTS: projectag-qa-windows-evidence ${{ needs.run-qa-gpu.result != 'skipped' && 'projectag-qa-windows-gpu-evidence' || '' }}
-      PAPERCLIP_QA_RESULT: ${{ needs.run-qa.result == 'success' && needs.run-qa-b.result == 'success' && needs.run-dx12.result == 'success' && needs.merge-evidence.result == 'success' && (needs.run-qa-gpu.result == 'success' || needs.run-qa-gpu.result == 'skipped') && 'success' || 'failure' }}
-      PAPERCLIP_QA_JOBS: build-qa-pack=${{ needs.build-qa-pack.result }} run-qa=${{ needs.run-qa.result }} run-qa-b=${{ needs.run-qa-b.result }} run-dx12=${{ needs.run-dx12.result }} merge-evidence=${{ needs.merge-evidence.result }} run-qa-gpu=${{ needs.run-qa-gpu.result }}
-      PAPERCLIP_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      PAPERCLIP_PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
-      GH_TOKEN: ${{ github.token }}
+    timeout-minutes: 5
     steps:
-      - name: Checkout report helpers
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-
-      - name: Download QA evidence
-        # Missing when build-qa-pack or run-qa failed before uploading.
-        continue-on-error: true
-        uses: actions/download-artifact@v8
-        with:
-          name: projectag-qa-windows-evidence
-          path: qa-evidence/projectag-qa-windows-evidence
-
-      - name: Download GPU QA evidence
-        if: ${{ needs.run-qa-gpu.result != 'skipped' }}
-        continue-on-error: true
-        uses: actions/download-artifact@v8
-        with:
-          name: projectag-qa-windows-gpu-evidence
-          path: qa-evidence/projectag-qa-windows-gpu-evidence
-
-      - name: Post the QA gate and evidence summary
-        if: ${{ env.PAPERCLIP_API_KEY != '' }}
-        shell: bash
+      - name: Every required job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          GPU_RESULT: ${{ needs.run-qa-gpu.result }}
         run: |
           set -euo pipefail
-          mapfile -t reports < <(find qa-evidence -name qa-report.json 2>/dev/null | sort)
-          bash .github/scripts/upload-paperclip-qa-summary.sh "${reports[@]}"
+          skips=0
+          for result in $RESULTS; do
+            case "$result" in
+              success) ;;
+              skipped) skips=$((skips + 1)) ;;
+              *) echo 'windows gate failed'; exit 1 ;;
+            esac
+          done
+          expected_skips=0
+          if [ "$GPU_RESULT" = skipped ]; then
+            expected_skips=1
+          fi
+          test "$skips" -eq "$expected_skips"

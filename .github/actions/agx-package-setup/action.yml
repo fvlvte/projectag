@@ -43,7 +43,7 @@ runs:
         [ -n "$NATIVE_KEY_HEX" ] || missing="$missing PROJECTAG_NATIVE_SIGNING_KEY_HEX(cargo agx ci key upload-native)"
         [ -n "$AGX_CI_PACKAGE_KEY" ] || missing="$missing AGX_CI_PACKAGE_KEY(cargo agx ci key init)"
         if [ -n "$missing" ]; then
-          echo "::error::missing repository secrets:$missing"
+          echo "error: missing repository secrets:$missing"
           exit 1
         fi
     - name: Install git-crypt

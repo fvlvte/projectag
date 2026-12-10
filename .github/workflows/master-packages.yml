@@ -1,4 +1,4 @@
-# Shippable build packages for every master commit. The release gates run as
+# Shippable build packages for each train commit. The release gates run as
 # parallel shards (`gates`, one job per `cargo agx ci shards` entry) beside
 # the platform packages (`package`). macOS is two jobs (`macos-part`): the
 # desktop clients and the play-test helper do not share dist artifacts, so
@@ -12,9 +12,8 @@
 # Outputs are sealed with AGX_CI_PACKAGE_KEY before upload: this repository is public, so its
 # artifacts are readable by anyone. `cargo agx deploy --from-ci <commit>`
 # downloads, verifies and stages them (every gate shard exactly once), and
-# refuses unless a run of this workflow is green for that commit: the master
-# push run, or the merge train's workflow_dispatch run on train/* at the same
-# commit (a proven master push skips its jobs, job `proven`). A failing gate
+# refuses unless a run of this workflow is green for that exact commit.
+# A failing gate
 # shard cancels the run, which then reads as not deployable. Docs:
 # docs/operations/master-ci.md. `.github/**` is git-crypt-exempt so GitHub
 # can read this file.
@@ -22,7 +21,7 @@ name: master-packages
 
 on:
   push:
-    branches: [master]
+    branches: ['train/**']
   workflow_dispatch:
 
 concurrency:
@@ -48,48 +47,8 @@ env:
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
-  proven:
-    # Owner, 2026-12-07: the merge train runs this workflow on train/<name>
-    # (workflow_dispatch) and fast-forwards master to the exact commit it
-    # passed. That commit's master push skips every other job when the train
-    # run is green and the push changes no cache key input (master writes the
-    # caches every branch restores); a release then takes the train run's
-    # packages (tools/agx/src/ci/github.rs, release_source). Any other event,
-    # a missing or red train run, or an error runs every job.
-    # .github/scripts/proven-by-train.py; docs/operations/master-ci.md.
-    name: proven by the train
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      proven: ${{ steps.proof.outputs.proven }}
-      run_url: ${{ steps.proof.outputs.run_url }}
-    steps:
-      - uses: actions/checkout@v7
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: Look for the train run of this commit
-        id: proof
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-        # A failure here is a full run, never a skip.
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          # What the rust-cache and dxc-archive keys of this workflow hash.
-          CACHE_INPUTS: >-
-            Cargo.lock Cargo.toml rust-toolchain rust-toolchain.toml .cargo/
-            .github/actions/ .github/workflows/master-packages.yml
-        run: python3 .github/scripts/proven-by-train.py
-
   gates:
     name: gates ${{ matrix.shard }}
-    needs: proven
-    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     # A cold cache (new Cargo.lock or toolchain) compiles each build from
     # scratch; the light shard compiles several.
@@ -194,8 +153,6 @@ jobs:
 
   macos-part:
     name: macos ${{ matrix.part }}
-    needs: proven
-    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
     runs-on: macos-latest
     timeout-minutes: 240
     strategy:
@@ -251,8 +208,6 @@ jobs:
 
   package:
     name: ${{ matrix.kind }}
-    needs: proven
-    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     strategy:
@@ -429,7 +384,6 @@ jobs:
   macos-seal:
     name: macos
     needs: macos-part
-    if: ${{ github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -449,7 +403,7 @@ jobs:
           [ -n "$GITCRYPT_KEY_B64" ] || missing="$missing GITCRYPT_KEY_B64"
           [ -n "$AGX_CI_PACKAGE_KEY" ] || missing="$missing AGX_CI_PACKAGE_KEY"
           if [ -n "$missing" ]; then
-            echo "::error::missing repository secrets:$missing"
+            echo "error: missing repository secrets:$missing"
             exit 1
           fi
 

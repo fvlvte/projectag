@@ -57,7 +57,7 @@ clean_toolchain() {
   echo "::endgroup::"
   rustup toolchain uninstall "$toolchain" || echo "rustup toolchain uninstall $toolchain failed; removing its files"
   if [[ -z $home || $home == / ]]; then
-    echo "::error::refusing to clean toolchain files under '$home'"
+    echo "error: refusing to clean toolchain files under '$home'"
     return 1
   fi
   rm -rf "$home/toolchains/$toolchain"-* "$home/update-hashes/$toolchain"-* "$home/tmp"
@@ -70,11 +70,11 @@ for ((attempt = 1; attempt <= ATTEMPTS; attempt++)); do
     status=$?
   fi
   if ((attempt == ATTEMPTS)); then
-    echo "::error::rustup toolchain install $toolchain failed $ATTEMPTS times, each from a clean toolchain directory"
+    echo "error: rustup toolchain install $toolchain failed $ATTEMPTS times, each from a clean toolchain directory"
     exit "$status"
   fi
   wait_s=${BACKOFF[attempt - 1]}
-  echo "::warning::rustup toolchain install $toolchain failed (attempt $attempt of $ATTEMPTS, exit $status); removing the partial toolchain and retrying in ${wait_s}s"
+  echo "warning: rustup toolchain install $toolchain failed (attempt $attempt of $ATTEMPTS, exit $status); removing the partial toolchain and retrying in ${wait_s}s"
   clean_toolchain
   sleep "$wait_s"
 done

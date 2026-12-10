@@ -1,18 +1,15 @@
 # The periodic QA tier: ready scenarios too slow or too far from an everyday
 # change to run on every push. It runs on a schedule between releases, never on
-# a push or a pull request. It does not block a deploy: `cargo agx deploy
+# a push. The release command `cargo agx deploy
 # --from-ci` reads only master-packages. A failure reaches people through the
-# red run, one open issue while the sweep is red, and `cargo agx ci status`.
+# red run and `cargo agx ci status`.
 # qa/homes.toml assigns the scenarios to shards; static.qa-homes keeps it, this
 # file's matrices and the scenario catalogue in step. Policy:
 # docs/development/testing.md. `.github/**` is git-crypt-exempt, so GitHub can
 # read this file; the scenario lists stay in the encrypted manifest.
 # workflow_dispatch input `shards` runs only those shards. Empty, and the
-# schedule, run every shard. A partial run is not a sweep: it does not open
-# or close the sweep issue, and it is cancelled so it is not a green or red
-# sweep (`cargo agx ci status` ignores a cancelled run).
+# schedule, run every shard. Partial runs are excluded from sweep status.
 name: qa-periodic
-run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.shards != '' && format('partial {0}', inputs.shards) || 'qa-periodic' }}
 
 on:
   schedule:
@@ -169,6 +166,33 @@ jobs:
             echo "partial=${partial}"
             echo "selected=${selected_text}"
           } >> "$GITHUB_OUTPUT"
+
+  worldforge-parity:
+    name: worldforge parity and cave timing
+    needs: plan
+    if: ${{ needs.plan.result == 'success' && needs.plan.outputs.partial == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+      CARGO_BUILD_WARNINGS: deny
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          bash .github/scripts/apt-update.sh
+          sudo apt-get install -y git-crypt pkg-config libssl-dev
+      - name: Unlock git-crypt
+        run: bash .github/scripts/git-crypt-unlock.sh
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.99.1"
+      - name: Worldforge prerequisites and live comparisons
+        run: |
+          cargo agx check --id worldforge.tests --id worldforge.json-isolation --id worldforge.fingerprint
+          cargo agx check --id worldforge.parity-pipeline --id worldforge.cave-timing
 
   linux:
     name: linux (${{ matrix.shard }})
@@ -690,20 +714,16 @@ jobs:
 
   report:
     name: report
-    needs: [plan, linux, macos, rtx, windows-playtest, skirmish-performance]
+    needs: [plan, worldforge-parity, linux, macos, rtx, windows-playtest, skirmish-performance]
     # always() so a failed shard still reaches the summary. A failed plan
     # (an unknown shard name) must not: every shard would look skipped and
-    # a green summary would close the sweep issue.
+    # a green summary would misreport the sweep.
     if: ${{ always() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       actions: read
-      # One issue stays open while the sweep is red.
-      issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -719,13 +739,13 @@ jobs:
         env:
           QA_PERIODIC_SHARDS: backend=${{ needs.linux.result }} windows-settings=${{ needs.linux.result }} windows-layouts=${{ needs.linux.result }} combat-ui=${{ needs.linux.result }} hosted-combat=${{ needs.linux.result }} hosted-world=${{ needs.linux.result }} hosted-studio=${{ needs.linux.result }} hosted-content=${{ needs.linux.result }} hosted-shores=${{ needs.linux.result }} scenes-port=${{ needs.linux.result }} scenes-island=${{ needs.linux.result }} editor-journeys=${{ needs.linux.result }} editor-panels=${{ needs.linux.result }} mac=${{ needs.macos.result }} mac-hosted=${{ needs.macos.result }} rtx=${{ needs.rtx.result }}
           # Checks that run beside the shards; a skipped one did not run.
-          QA_PERIODIC_CHECKS: client.windows-playtest-launch=${{ needs.windows-playtest.result }} skirmish.performance-software=${{ needs.skirmish-performance.result }}
+          QA_PERIODIC_CHECKS: worldforge.live-parity=${{ needs.worldforge-parity.result }} client.windows-playtest-launch=${{ needs.windows-playtest.result }} skirmish.performance-software=${{ needs.skirmish-performance.result }}
           PARTIAL: ${{ needs.plan.outputs.partial }}
           SELECTED: ${{ needs.plan.outputs.selected }}
         run: |
           set -euo pipefail
           if [ "$PARTIAL" = true ]; then
-            echo "Partial run (${SELECTED}): not a sweep. The sweep issue is left unchanged."
+            echo "Partial run (${SELECTED})."
             filtered=()
             for name in $SELECTED; do
               found=
@@ -747,7 +767,7 @@ jobs:
             QA_PERIODIC_SHARDS="${filtered[*]}"
             python3 .github/scripts/qa-periodic-report.py "$RUNNER_TEMP/reports" "$RUNNER_TEMP/summary"
           else
-            python3 .github/scripts/qa-periodic-report.py "$RUNNER_TEMP/reports" "$RUNNER_TEMP/summary" --issue
+            python3 .github/scripts/qa-periodic-report.py "$RUNNER_TEMP/reports" "$RUNNER_TEMP/summary"
           fi
       - name: Upload summary
         # A partial run must not replace the sweep summary that `agx ci status` reads.

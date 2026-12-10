@@ -3,8 +3,7 @@
 # after packing so Harmony does not copy the zip onto Hostinger.
 #
 # Paperclip issue attachments are capped at 10 MB. A Bevy client zip is
-# larger, so this posts PAPERCLIP_DOWNLOAD_URL (Cloudflare R2 when published,
-# else the private GitHub Releases URL) instead of failing the job.
+# larger, so this posts the Cloudflare R2 URL supplied by the publisher.
 #
 #   .github/scripts/upload-paperclip-artifact.sh FILE.zip
 #   .github/scripts/upload-paperclip-artifact.sh --print-issue-ref
@@ -105,21 +104,6 @@ if [[ -n "$repo" && -n "${GITHUB_RUN_ID:-}" ]]; then
 fi
 max_bytes="${PAPERCLIP_MAX_ATTACHMENT_BYTES:-10485760}"
 
-github_zip_url() {
-  if [[ -n "${PAPERCLIP_DOWNLOAD_URL:-}" ]]; then
-    printf '%s\n' "$PAPERCLIP_DOWNLOAD_URL"
-    return
-  fi
-  [[ -n "$repo" ]] || return 0
-  local short=""
-  if [[ ${#sha} -ge 12 ]]; then
-    short="$(printf '%s' "$sha" | cut -c1-12)"
-  fi
-  [[ -n "$short" ]] || return 0
-  printf '%s/%s/releases/download/standalone-windows-%s/engine-windows-standalone-%s.zip\n' \
-    "$server" "$repo" "$short" "$short"
-}
-
 resolve_issue_uuid() {
   local tmp_file="$1"
   local status
@@ -175,7 +159,7 @@ name="$(basename "$FILE")"
 title="${PAPERCLIP_ARTIFACT_TITLE:-Windows standalone ${name}}"
 summary="${PAPERCLIP_ARTIFACT_SUMMARY:-API-off local-sim Windows sandbox. Extract with 7-Zip and the separately shared QA password, then run Play.cmd. Not the production patcher zip.}"
 bytes="$(python3 -c 'import os,sys; print(os.path.getsize(sys.argv[1]))' "$FILE")"
-download_url="$(github_zip_url)"
+download_url="${PAPERCLIP_DOWNLOAD_URL:-}"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   printf 'api=%s\n' "$API"
@@ -223,14 +207,14 @@ attachment_is_size_reject() {
   return 1
 }
 
-post_github_link() {
+post_r2_link() {
   local reason="$1"
-  [[ -n "$download_url" ]] || die "no GitHub download URL for oversize zip (${reason})"
+  [[ -n "$download_url" ]] || die "no R2 download URL for oversize zip (${reason})"
   log "skipping Paperclip attachment (${reason}); zip is ${bytes} bytes"
   local wp
   wp="$(python3 -c 'import json,sys; print(json.dumps({
     "type": "artifact",
-    "provider": "github",
+    "provider": "paperclip",
     "title": sys.argv[1],
     "status": "ready_for_review",
     "reviewState": "none",
@@ -238,7 +222,7 @@ post_github_link() {
     "healthStatus": "unknown",
     "summary": sys.argv[2],
     "metadata": {"url": sys.argv[3], "bytes": int(sys.argv[4]), "reason": sys.argv[5], "excludeFromLearning": True},
-  }))' "$title" "$summary GitHub Releases (Paperclip attachments max 10 MB). Not a verified Windows run; excluded from fleet learning." "$download_url" "$bytes" "$reason" | python3 "$REDACT_PY" --json)"
+  }))' "$title" "$summary Cloudflare R2 (Paperclip attachments max 10 MB). Not a verified Windows run; excluded from fleet learning." "$download_url" "$bytes" "$reason" | python3 "$REDACT_PY" --json)"
   status="$(curl -sS -o "$tmp" -w '%{http_code}' "${auth_args[@]}" \
     -H "Content-Type: application/json" \
     --data-binary "$wp" \
@@ -281,7 +265,7 @@ EOF
 }
 
 if [[ "$bytes" -ge "$max_bytes" ]]; then
-  post_github_link "over ${max_bytes} bytes"
+  post_r2_link "over ${max_bytes} bytes"
   exit 0
 fi
 
@@ -291,7 +275,7 @@ status="$(curl -sS -o "$tmp" -w '%{http_code}' --max-time 3600 \
   "${API}/api/companies/${COMPANY}/issues/${issue_uuid}/attachments")"
 if attachment_is_size_reject "$status"; then
   python3 -c 'import sys; print(sys.stdin.read()[:2000], file=sys.stderr)' < "$tmp" || true
-  post_github_link "HTTP ${status} attachment limit"
+  post_r2_link "HTTP ${status} attachment limit"
   exit 0
 fi
 if [[ "$status" -lt 200 || "$status" -ge 300 ]]; then

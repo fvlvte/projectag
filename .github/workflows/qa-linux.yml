@@ -1,49 +1,17 @@
-# Linux QA gate for pull requests and every master commit: static checks, core
-# and backend tests, and a software-adapter client harness. On master each push
-# runs every job (no path filter, no cancellation) and the `master gate` job is
-# its single pass/fail result. `core`, `backend` and `client` each run as
-# parallel matrix legs; every check step names the leg that runs it, and a
-# job's result is success only when all its legs passed. Job `evidence` merges
-# the legs' evidence into one artifact per family. It does not block `cargo agx deploy --from-ci`,
-# which requires a green master-packages run. Job `report` posts one `QA gate` comment per
-# run to the Paperclip issue named by the branch and, when every required run
-# is green and the issue carries `awaiting-ci`, advances it to its review
-# stages (.github/scripts/upload-paperclip-qa-summary.sh). No agent is woken
-# directly. Nothing here publishes a binary; evidence stays in private Actions
-# artifacts. `.github/**` is git-crypt-exempt so GitHub can read this file.
+# Full Linux gate for an exact train commit. Evidence is stored in Actions artifacts.
 name: qa-linux
-run-name: ${{ github.event.inputs.pr_number && format('pr_number={0}', github.event.inputs.pr_number) || github.event.pull_request.title || github.workflow }}
 
 on:
   push:
-    branches: [master]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    branches: ['train/**']
   workflow_dispatch:
-    inputs:
-      pr_number:
-        description: Same-repo pull request this run stands in for
-        required: false
-        default: ""
-        type: string
-  schedule:
-    # Nightly full run on master: every job regardless of changed paths, so
-    # drift that no PR touched is caught and reported to QA Analyst.
-    - cron: "0 3 * * *"
 
 concurrency:
-  # Pull requests cancel superseded runs; every master commit keeps its own
-  # run so each build number has a gate result.
-  group: qa-linux-${{ github.event_name == 'push' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: qa-linux-${{ github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
-  # dorny/paths-filter lists the PR's changed files through the API; the report
-  # job reads the PR labels and head SHA for the gate.
-  pull-requests: read
-  # The report job reads the other required workflow's run for the same head.
-  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -56,139 +24,12 @@ env:
   CARGO_BUILD_WARNINGS: deny
 
 jobs:
-  proven:
-    # Owner, 2026-12-07: the merge train runs this workflow on train/<name>
-    # (workflow_dispatch) and fast-forwards master to the exact commit it
-    # passed. That commit's master push skips every other job when the train
-    # run is green and the push changes no cache key input (master writes the
-    # caches every branch restores). Any other event, a missing or red train
-    # run, or an error runs every job. .github/scripts/proven-by-train.py;
-    # docs/operations/master-ci.md.
-    name: proven by the train
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      proven: ${{ steps.proof.outputs.proven }}
-      run_url: ${{ steps.proof.outputs.run_url }}
-    steps:
-      - uses: actions/checkout@v7
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: Look for the train run of this commit
-        id: proof
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-        # A failure here is a full run, never a skip.
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          # What the rust-cache keys of this workflow hash.
-          CACHE_INPUTS: >-
-            Cargo.lock Cargo.toml rust-toolchain rust-toolchain.toml .cargo/
-            .github/actions/ .github/workflows/qa-linux.yml
-        run: python3 .github/scripts/proven-by-train.py
-
-  changes:
-    # Heavy jobs run only when their inputs changed; `static` always runs.
-    name: changed paths
-    needs: proven
-    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      rust: ${{ steps.filter.outputs.rust }}
-      backend: ${{ steps.filter.outputs.backend }}
-      client: ${{ steps.filter.outputs.client }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - uses: dorny/paths-filter@v4
-        if: ${{ github.event_name == 'pull_request' }}
-        id: filter
-        with:
-          filters: |
-            rust:
-              - 'src/**'
-              - 'crates/**'
-              - 'examples/moonlight-counter/**'
-              - 'examples/harmony-games/**'
-              - 'examples/sundial-garden/**'
-              # The Rust world generator embeds the Python reference's data and goldens.
-              - 'scripts/worldforge/**'
-              - 'scripts/worldgen/data/**'
-              - 'backend/**'
-              - 'tools/**'
-              - 'vendor/**'
-              - 'mobile/**'
-              # Compile-time embeds (characters, cinematics, fonts, and the
-              # content projectag-core's build.rs bakes in) and the authored
-              # worlds the local-sim unit tests read.
-              - 'assets/**'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'build.rs'
-              - 'build_support.rs'
-              - '.cargo/**'
-              - 'rust-toolchain.toml'
-              - 'checks.toml'
-              - 'VERSION'
-              - 'BUILD'
-              - 'STORE_BUILD'
-              - '.github/workflows/qa-linux.yml'
-              - 'qa/scenarios/world-content/editor-return.toml'
-              - 'qa/scenarios/world-content/editor-usability.toml'
-              - 'qa/scenarios/world-content/editor-storeys.toml'
-              - 'qa/scenarios/world-content/editor-emberdawn-atmosphere.toml'
-            backend:
-              - 'backend/**'
-              # projectag-core's build.rs embeds the authored content.
-              - 'assets/content/**'
-              # The job drives agx's backend harnesses and catalogued scenarios.
-              - 'tools/agx/**'
-              - 'tools/agx-core/**'
-              - 'qa/**'
-              # auth-service's Harmony suite drives the real worker script.
-              - 'scripts/harmony*.py'
-              - 'scripts/test_harmony*.py'
-              - '.cargo/**'
-              - 'rust-toolchain.toml'
-              - 'VERSION'
-              - 'BUILD'
-              - 'Cargo.lock'
-              - '.github/workflows/qa-linux.yml'
-            client:
-              - 'src/**'
-              - 'crates/**'
-              - 'backend/**'
-              - 'assets/**'
-              - 'qa/**'
-              - 'tools/agx/**'
-              - 'tools/agx-core/**'
-              - 'vendor/**'
-              - 'mobile/**'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'build.rs'
-              - 'build_support.rs'
-              - '.cargo/**'
-              - 'rust-toolchain.toml'
-              - 'VERSION'
-              - 'BUILD'
-              - 'STORE_BUILD'
-              - '.github/workflows/qa-linux.yml'
-
   static:
     # Two slow parts run beside this job, in static-worldforge and
     # static-tools, so it stays far inside its limit: inline they took about
     # 24 of its 36 to 45 minutes (run 48023370352 reached 45 on 2026-12-08).
-    # All three always run and feed the master gate and the report.
+    # All three always run and feed the master gate.
     name: static (docs, node, catalogue, content)
-    needs: proven
-    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -196,16 +37,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
-      - name: Resolve dispatched pull request
-        id: dispatch_pr
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DISPATCH_PR: ${{ github.event.inputs.pr_number }}
-          DISPATCH_SHA: ${{ github.sha }}
-        run: python3 .github/scripts/resolve-dispatch-pr.py
       - name: Install tools
         run: |
           bash .github/scripts/apt-update.sh
@@ -230,32 +63,6 @@ jobs:
         run: |
           python3 scripts/test_check_doc_impact.py
           python3 scripts/test_project_intake.py
-      - name: Repository bloat check
-        if: ${{ github.event_name == 'pull_request' || steps.dispatch_pr.outputs.number }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || steps.dispatch_pr.outputs.base_sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || steps.dispatch_pr.outputs.head_sha }}
-          FETCH_TOKEN: ${{ github.token }}
-        run: |
-          # checkout runs with persist-credentials: false, so the base commit
-          # and exact author head are fetched explicitly. HEAD is GitHub's
-          # synthetic merge checkout, not the revision reviewed by doc-impact.
-          git fetch --depth=1 "https://x-access-token:${FETCH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BASE_SHA" "$HEAD_SHA"
-          python3 scripts/check-bloat.py --base "$BASE_SHA" --no-merge-base
-      - name: Documentation impact pilot (advisory)
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 scripts/check-doc-impact.py --base "$BASE_SHA" --head "$HEAD_SHA" --json > "$RUNNER_TEMP/doc-impact.json"
-      - name: Upload documentation impact report
-        if: ${{ always() && github.event_name == 'pull_request' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: documentation-impact
-          path: ${{ runner.temp }}/doc-impact.json
-          if-no-files-found: warn
-          retention-days: 14
       - name: Standalone ZIP encryption regression
         run: |
           python3 -m venv "$RUNNER_TEMP/zip-crypto"
@@ -327,14 +134,9 @@ jobs:
           python3 scripts/test_repo_trackers.py
           python3 scripts/test_paperclip_insights.py
           python3 scripts/test_paperclip_redact.py
-          python3 scripts/test_check_public_messages.py
           python3 scripts/test_ci_hosted_admission_guards.py
-          python3 scripts/test_resolve_dispatch_pr.py
-          python3 scripts/test_proven_by_train.py
-          python3 scripts/test_upload_paperclip_qa_summary.py
           python3 scripts/test_paperclip_human_qa.py
           python3 scripts/test_paperclip_issue.py
-          python3 scripts/test_rebase_open_prs.py
           python3 scripts/test_harmony_worker.py
           python3 scripts/test_harmony_publish.py
           python3 tests/test_harmony_examples.py
@@ -376,12 +178,6 @@ jobs:
           python3 -B -W error scripts/test_shores_fresh_static.py
           python3 -B -W error scripts/test_shores_fresh_placement.py
           python3 -W error scripts/test_content_ids.py
-      - name: Public PR title and body scan
-        if: ${{ github.event_name == 'pull_request' || steps.dispatch_pr.outputs.number }}
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title || steps.dispatch_pr.outputs.title }}
-          PR_BODY: ${{ github.event.pull_request.body || steps.dispatch_pr.outputs.body }}
-        run: python3 .github/scripts/check-public-messages.py
       - uses: Swatinem/rust-cache@v2
         continue-on-error: true
         with:
@@ -412,56 +208,57 @@ jobs:
             --id py.harmony-app-quality --id py.harmony-app-quality-remote --id py.harmony-local-runner \
             --id py.coastal-composition --id py.item-models --id py.build-shores-content \
             --id py.shores-model-outputs --id py.derived-spider --id py.shores-next-static \
-            --id py.qa-hosted-drafts --id py.qa-gate-workflows --id py.harness2 --id py.crowd-load \
+            --id py.qa-hosted-drafts --id py.harness2 --id py.crowd-load \
             --id mobile.startup.security --id backend.delivery-counts --id client.studio-model-drop-bridge \
             --id py.moonlight-web-fetch --id py.asset-tags-migration --id py.qa-hosted-model-import \
             --id py.qa-pickplace --id py.ground-mix --id py.audio-pipeline --id vendor.bevy-render.browser-gl \
             --id roblox.renderer-free
       - name: Content check
         run: cargo run --quiet --manifest-path backend/Cargo.toml -p projectag-core --bin content-check
-      # The ledger, suppression and formatting gates run last and even after
-      # an earlier check failed, so one push reports every static result
-      # instead of stopping at the first style slip. They still fail the job.
+      - name: Resolve gate comparison base
+        id: gate_base
+        if: ${{ !cancelled() && steps.unlock.outcome == 'success' }}
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/heads/${DEFAULT_BRANCH}"
+          base="$(git merge-base HEAD FETCH_HEAD)"
+          if [ "$base" = "$GITHUB_SHA" ]; then
+            base="$(git rev-parse --verify HEAD^ 2>/dev/null || printf "%s" "$GITHUB_SHA")"
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+      - name: Repository bloat check
+        if: ${{ !cancelled() && steps.gate_base.outcome == 'success' }}
+        env:
+          BASE_SHA: ${{ steps.gate_base.outputs.sha }}
+        run: |
+          python3 scripts/check-bloat.py --base "$BASE_SHA" --no-merge-base
+      - name: Documentation impact (advisory)
+        if: ${{ !cancelled() && steps.gate_base.outcome == 'success' }}
+        env:
+          BASE_SHA: ${{ steps.gate_base.outputs.sha }}
+        run: python3 scripts/check-doc-impact.py --base "$BASE_SHA" --head "$GITHUB_SHA" --json > "$RUNNER_TEMP/doc-impact.json"
+      - name: Upload documentation impact report
+        if: ${{ !cancelled() && steps.gate_base.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: documentation-impact
+          path: ${{ runner.temp }}/doc-impact.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Content id ledger stays append-only
-        # checkout is fetch-depth 1. On a pull request origin/master is absent,
-        # so merge-base fails; on a master push origin/master is HEAD, so the
-        # comparison is the commit against itself. Either way the old command
-        # exited 0 without comparing a row. Fetch the pull-request base, the
-        # dispatched PR base, or the push's previous tip, and pass it
-        # explicitly. A schedule run has no previous tip: deepen by one and
-        # compare with the parent. The script fails closed when that base
-        # cannot be read. The zero SHA is the previous tip of a newly created
-        # ref, which is not a commit.
-        if: ${{ !cancelled() && steps.unlock.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.gate_base.outcome == 'success' }}
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || steps.dispatch_pr.outputs.base_sha || github.event.before }}
-          FETCH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ steps.gate_base.outputs.sha }}
         run: |
-          base="${BASE_SHA}"
-          if [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ]; then
-            git cat-file -e "$base^{commit}" 2>/dev/null \
-              || git fetch --depth=1 "https://x-access-token:${FETCH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$base"
-            python3 scripts/content_ids.py check-append-only --base "$base"
-          else
-            git fetch --deepen=1 "https://x-access-token:${FETCH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-            python3 scripts/content_ids.py check-append-only --base "HEAD^"
-          fi
+          python3 scripts/content_ids.py check-append-only --base "$BASE_SHA"
       - name: Lint suppression ratchet
-        # On pull requests the base commit bounds the baseline, so a change
-        # cannot raise its own allowance in the same diff. The bloat step
-        # fetches it, but it is skipped when an earlier check failed.
-        if: ${{ !cancelled() && steps.unlock.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.gate_base.outcome == 'success' }}
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || steps.dispatch_pr.outputs.base_sha }}
-          FETCH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ steps.gate_base.outputs.sha }}
         run: |
-          if [ -n "$BASE_SHA" ]; then
-            git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null \
-              || git fetch --depth=1 "https://x-access-token:${FETCH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BASE_SHA"
-            python3 scripts/check-suppressions.py --base "$BASE_SHA"
-          else
-            python3 scripts/check-suppressions.py
-          fi
+          python3 scripts/check-suppressions.py --base "$BASE_SHA"
       - name: Rust formatting (every workspace and standalone package)
         # `cargo fmt` from a workspace root covers all of its members; a
         # virtual manifest is not found through --manifest-path, so enter each
@@ -483,8 +280,6 @@ jobs:
     # would add to the push's job peak without shortening it. Pure Python: no
     # Rust toolchain or cache.
     name: static worldforge
-    needs: proven
-    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -515,8 +310,6 @@ jobs:
     # agx's own tests and clippy (checks.toml agx.tests, agx.clippy), then the
     # patch-note terminal flow, which drives the agx binary they build.
     name: static tools (agx tests, clippy, patch notes)
-    needs: proven
-    if: ${{ !cancelled() && needs.proven.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -579,8 +372,6 @@ jobs:
     # only when every leg passed. The service and shard fixture suites are
     # their own leg so they no longer sit behind the authority tests.
     name: core ${{ matrix.leg }} (client check, schedules, authority)
-    needs: changes
-    if: ${{ needs.changes.outputs.rust == 'true' || github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -631,15 +422,6 @@ jobs:
         run: |
           cargo agx check --id worldforge.tests --id worldforge.no-std --id worldforge.wasm --id worldforge.clippy --id worldforge.json-isolation --id worldforge.fingerprint
           cargo agx check --id worldforge.narrow-noise --id worldforge.narrow-noise-clippy --id worldforge.narrow-noise-wasm
-      - name: Live world generation parity, Python against Rust (nightly)
-        # Slow tier: both implementations on five 512-square cases, after the
-        # checks it depends on (tests, json-isolation, fingerprint), about twelve
-        # minutes in all, so it runs on the nightly schedule, not every push.
-        # The image's python3 is the oracle; the script refuses an interpreter
-        # whose Unicode tables differ from the ones the Rust port pins.
-        if: ${{ matrix.leg == 'checks' && github.event_name == 'schedule' }}
-        run: |
-          cargo agx check --id worldforge.parity-pipeline --id worldforge.cave-timing
       - name: Vendored block compiler compatibility (compile only)
         if: ${{ matrix.leg == 'checks' }}
         run: |
@@ -918,8 +700,6 @@ jobs:
     # The boundaries leg writes no qa-backend files; its upload warns and is
     # skipped, and the merge still collects the harness and scenario reports.
     name: backend ${{ matrix.leg }} (isolated PostgreSQL harnesses)
-    needs: changes
-    if: ${{ needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -1075,8 +855,6 @@ jobs:
     # Shard 4 builds the editor engine after its standard scenarios.
     # Each shard uploads its evidence for job `evidence` to merge.
     name: client ${{ matrix.shard }}/4 (software adapter, hosted animation + fixtures)
-    needs: changes
-    if: ${{ needs.changes.outputs.client == 'true' || github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -1345,8 +1123,6 @@ jobs:
 
   windows-owned-files:
     name: Windows plaintext owner tests
-    needs: changes
-    if: ${{ needs.changes.outputs.client == 'true' || github.event_name != 'pull_request' }}
     runs-on: windows-latest
     timeout-minutes: 180
     env:
@@ -1413,8 +1189,6 @@ jobs:
 
   api-gateway-live-spacing:
     name: api-gateway live spacing
-    needs: changes
-    if: ${{ needs.changes.outputs.backend == 'true' || github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -1440,8 +1214,6 @@ jobs:
 
   ios-voice-io-race:
     name: iOS voice callback race
-    needs: changes
-    if: ${{ needs.changes.outputs.client == 'true' || github.event_name != 'pull_request' }}
     runs-on: macos-latest
     timeout-minutes: 30
     env:
@@ -1493,75 +1265,17 @@ jobs:
           retention-days: 14
 
   master-gate:
-    # One result per master commit, which `agx ci status` and the CI watcher
-    # read. A deploy requires master-packages instead
-    # (github::select_packages_run). A push the train proved passes with the
-    # link to the train run that passed every job on the same commit.
     name: master gate
-    needs: [proven, changes, static, static-worldforge, static-tools, core, backend, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
-    if: ${{ always() && github.event_name != 'pull_request' }}
+    needs: [static, static-worldforge, static-tools, core, backend, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every job passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
-          PROVEN: ${{ needs.proven.outputs.proven }}
-          PROVEN_BY: ${{ needs.proven.outputs.run_url }}
         run: |
           echo "job results: $RESULTS"
-          if [ "$PROVEN" = true ]; then
-            echo "proven by the train run $PROVEN_BY"
-            exit 0
-          fi
           for result in $RESULTS; do
             [ "$result" = success ] || { echo "master gate failed"; exit 1; }
           done
-
-  report:
-    name: report to Paperclip
-    needs: [changes, static, static-worldforge, static-tools, core, backend, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
-    # Master pushes have no Paperclip issue; `master gate` reports them.
-    if: ${{ always() && github.event_name != 'push' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      PAPERCLIP_API_URL: ${{ secrets.PAPERCLIP_API_URL }}
-      PAPERCLIP_API_KEY: ${{ secrets.PAPERCLIP_API_KEY }}
-      PAPERCLIP_COMPANY_ID: ${{ secrets.PAPERCLIP_COMPANY_ID }}
-      PAPERCLIP_QA_WORKFLOW: qa-linux
-      # This is the automation gate into review, not final visual acceptance.
-      # A product assertion, harness error or fixture panic fails the gate.
-      PAPERCLIP_QA_RESULT: ${{ (needs.changes.result == 'success' && needs.static.result == 'success' && needs.static-worldforge.result == 'success' && needs.static-tools.result == 'success' && ((github.event_name != 'pull_request' && needs.core.result == 'success' && needs.backend.result == 'success' && needs.client.result == 'success' && needs.windows-owned-files.result == 'success' && needs.ios-voice-io-race.result == 'success' && needs.api-gateway-live-spacing.result == 'success') || (github.event_name == 'pull_request' && (needs.core.result == 'success' || (needs.core.result == 'skipped' && needs.changes.outputs.rust == 'false')) && (needs.backend.result == 'success' || (needs.backend.result == 'skipped' && needs.changes.outputs.backend == 'false')) && (needs.client.result == 'success' || (needs.client.result == 'skipped' && needs.changes.outputs.client == 'false')) && (needs.windows-owned-files.result == 'success' || (needs.windows-owned-files.result == 'skipped' && needs.changes.outputs.client == 'false')) && (needs.ios-voice-io-race.result == 'success' || (needs.ios-voice-io-race.result == 'skipped' && needs.changes.outputs.client == 'false')) && (needs.api-gateway-live-spacing.result == 'success' || (needs.api-gateway-live-spacing.result == 'skipped' && needs.changes.outputs.backend == 'false'))))) && 'success' || 'failure' }}
-      PAPERCLIP_QA_JOBS: changes=${{ needs.changes.result }} static=${{ needs.static.result }} static-worldforge=${{ needs.static-worldforge.result }} static-tools=${{ needs.static-tools.result }} core=${{ needs.core.result }} backend=${{ needs.backend.result }} client=${{ needs.client.result }} windows-owned-files=${{ needs.windows-owned-files.result }} ios-voice-io-race=${{ needs.ios-voice-io-race.result }} api-gateway-live-spacing=${{ needs.api-gateway-live-spacing.result }} evidence=${{ needs.evidence.result }} client-fixtures=${{ needs.client.outputs.fixtures_outcome || 'not run' }}
-      PAPERCLIP_QA_REQUIRED_ARTIFACTS: ${{ format('{0} {1}', needs.client.result != 'skipped' && 'projectag-qa-linux-evidence' || '', needs.backend.result != 'skipped' && 'projectag-qa-backend-evidence' || '') }}
-      PAPERCLIP_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      PAPERCLIP_PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
-      # Nightly runs have no issue branch. When PAPERCLIP_NIGHTLY_ENABLED is
-      # true the summaries go to the standing issue `QA nightly`. Unset
-      # disables that post while the Paperclip fleet is paused (2026-11-12).
-      PAPERCLIP_NIGHTLY: ${{ github.event_name == 'schedule' && '1' || '' }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: Download evidence
-        uses: actions/download-artifact@v8
-        with:
-          pattern: projectag-qa-*-evidence
-          path: qa-evidence
-      - name: Post the QA gate and evidence summaries
-        if: ${{ env.PAPERCLIP_API_KEY != '' && (github.event_name != 'schedule' || vars.PAPERCLIP_NIGHTLY_ENABLED == 'true') }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mapfile -t reports < <(find qa-evidence -name qa-report.json 2>/dev/null | sort)
-          bash .github/scripts/upload-paperclip-qa-summary.sh "${reports[@]}"
-      - name: Nightly Paperclip posting disabled
-        if: ${{ github.event_name == 'schedule' && vars.PAPERCLIP_NIGHTLY_ENABLED != 'true' }}
-        shell: bash
-        run: |
-          echo "nightly Paperclip posting disabled (PAPERCLIP_NIGHTLY_ENABLED is not true)"
-          exit 0

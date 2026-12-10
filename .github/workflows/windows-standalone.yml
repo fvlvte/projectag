@@ -6,7 +6,7 @@ name: windows-standalone
 on:
   push:
     branches:
-      - "**"
+      - 'train/**'
   workflow_dispatch:
 
 concurrency:
@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -30,12 +30,12 @@ jobs:
     timeout-minutes: 180
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Free disk
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -130,7 +130,6 @@ jobs:
           cp dist/engine-windows-standalone.zip "dist/engine-windows-standalone-${SHORT}.zip"
           echo "short=${SHORT}" >> "$GITHUB_OUTPUT"
           echo "zip=dist/engine-windows-standalone-${SHORT}.zip" >> "$GITHUB_OUTPUT"
-          echo "tag=standalone-windows-${SHORT}" >> "$GITHUB_OUTPUT"
           ls -lh dist/engine-windows-standalone.zip "dist/engine-windows-standalone-${SHORT}.zip"
 
       - name: Upload artifact
@@ -141,7 +140,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # R2 first: GitHub Releases POST /releases can 500 and used to block CF.
       - name: Publish Cloudflare R2 download
         id: public
         env:
@@ -155,29 +153,24 @@ jobs:
           # One QA prefix may not claim the account-wide 10 GB free tier.
           R2_MAX_BYTES: ${{ secrets.R2_MAX_BYTES || '2000000000' }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-        run: bash .github/scripts/publish-r2-windows-zip.sh "${{ steps.zip.outputs.zip }}" "${{ steps.zip.outputs.tag }}"
-
-      - name: Publish GitHub prerelease backup
-        id: github_release
-        if: ${{ !cancelled() && steps.encryption.outcome == 'success' && steps.zip.outcome == 'success' }}
-        continue-on-error: true
-        env:
-          STANDALONE_TAG: ${{ steps.zip.outputs.tag }}
-          STANDALONE_SHORT: ${{ steps.zip.outputs.short }}
-          STANDALONE_ZIP: ${{ steps.zip.outputs.zip }}
-        run: bash .github/scripts/publish-github-prerelease.sh
+        run: |
+          bash .github/scripts/publish-r2-windows-zip.sh "${{ steps.zip.outputs.zip }}"
+          grep -q '^url=.' "$GITHUB_OUTPUT" || { echo 'R2 publication is required'; exit 1; }
 
       - name: Upload Clippy artifact
         id: clippy
-        if: ${{ !cancelled() && steps.encryption.outcome == 'success' && steps.zip.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.public.outcome == 'success' && steps.public.outputs.url != '' }}
         env:
           PAPERCLIP_API_URL: ${{ secrets.PAPERCLIP_API_URL }}
           PAPERCLIP_API_KEY: ${{ secrets.PAPERCLIP_API_KEY }}
           PAPERCLIP_COMPANY_ID: ${{ secrets.PAPERCLIP_COMPANY_ID }}
           PAPERCLIP_FALLBACK_ISSUE_ID: ${{ secrets.PAPERCLIP_WINDOWS_ISSUE_ID }}
           PAPERCLIP_ARTIFACT_TITLE: Windows standalone ${{ steps.zip.outputs.short }}
-          PAPERCLIP_DOWNLOAD_URL: ${{ steps.public.outputs.url || format('{0}/{1}/releases/download/{2}/engine-windows-standalone-{3}.zip', github.server_url, github.repository, steps.zip.outputs.tag, steps.zip.outputs.short) }}
-        run: bash .github/scripts/upload-paperclip-artifact.sh "${{ steps.zip.outputs.zip }}"
+          PAPERCLIP_DOWNLOAD_URL: ${{ steps.public.outputs.url }}
+        run: |
+          if [ -n "$PAPERCLIP_API_KEY" ]; then
+            bash .github/scripts/upload-paperclip-artifact.sh "${{ steps.zip.outputs.zip }}"
+          fi
 
       - name: Notify Clippy of build failure
         if: failure() && steps.pack.outcome == 'failure'
@@ -187,18 +180,20 @@ jobs:
           PAPERCLIP_API_KEY: ${{ secrets.PAPERCLIP_API_KEY }}
           PAPERCLIP_COMPANY_ID: ${{ secrets.PAPERCLIP_COMPANY_ID }}
           PAPERCLIP_FALLBACK_ISSUE_ID: ${{ secrets.PAPERCLIP_WINDOWS_ISSUE_ID }}
-        run: bash .github/scripts/upload-paperclip-artifact.sh --notify-failure
+        run: |
+          if [ -n "$PAPERCLIP_API_KEY" ]; then
+            bash .github/scripts/upload-paperclip-artifact.sh --notify-failure
+          fi
 
       - name: Job summary
-        if: ${{ !cancelled() && steps.encryption.outcome == 'success' && steps.zip.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.public.outcome == 'success' && steps.public.outputs.url != '' }}
+        env:
+          DOWNLOAD_URL: ${{ steps.public.outputs.url }}
         run: |
           {
             echo "## Windows standalone sandbox"
             echo
             echo "- Encrypted ZIP: extract with 7-Zip and the separately shared QA password."
             echo "- Commit: \`${GITHUB_SHA}\`"
-            echo "- R2: ${{ steps.public.outputs.url }}"
-            echo "- Clippy: download URL on the issue (Paperclip attachments max 10 MB)"
-            echo "- GitHub backup: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${{ steps.zip.outputs.tag }}"
-            echo "- Rolling backup: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/standalone-windows"
+            echo "- R2: $DOWNLOAD_URL"
           } >> "$GITHUB_STEP_SUMMARY"

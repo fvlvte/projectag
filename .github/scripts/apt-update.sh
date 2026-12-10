@@ -14,7 +14,7 @@ mirrors="$etc/apt/apt-mirrors.txt"
 
 if [ -f "$sources" ] && [ ! -s "$sources" ] && [ -s "$mirrors" ]; then
   codename=$(. "$etc/os-release" && printf '%s' "$VERSION_CODENAME")
-  echo "::notice::ubuntu.sources is empty on this runner; restoring it for $codename (runner-images#15501)"
+  echo "notice: ubuntu.sources is empty on this runner; restoring it for $codename (runner-images#15501)"
   sudo tee "$sources" > /dev/null <<SOURCES
 Types: deb
 URIs: mirror+file:/etc/apt/apt-mirrors.txt

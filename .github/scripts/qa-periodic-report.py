@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn the periodic QA sweep's shard reports into one result that reaches someone.
 
-    qa-periodic-report.py REPORTS_DIR SUMMARY_DIR [--issue]
+    qa-periodic-report.py REPORTS_DIR SUMMARY_DIR
 
 REPORTS_DIR holds one directory per shard, each with its qa-report.json. The
 expected shards come from QA_PERIODIC_SHARDS ("id=result id=result", the job
@@ -13,23 +13,14 @@ one that did not succeed is failing under its id, and a skipped one did not run.
 
 Writes SUMMARY_DIR/summary.json, which `cargo agx ci status` reads, and the job
 summary. Exits 1 when a scenario failed or a shard has no report.
-
-With --issue it also keeps one open issue while the sweep is red and closes it
-when the sweep is green, so a red sweep notifies the repository's owner without
-blocking anything. The repository is public: the issue names shards, counts and
-the run, never a scenario, its detail or a log.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
-
-ISSUE_TITLE = "QA periodic sweep is red"
-
 
 def shard_results(text: str) -> dict[str, str]:
     results = {}
@@ -120,48 +111,10 @@ def job_summary(summary: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def issue_text(summary: dict) -> str:
-    """Public text: shards, counts and the run. No scenario ids or details."""
-    bad = [f"{shard}: {row['failed']} failed" for shard, row in summary["shards"].items() if row["failed"]]
-    bad += [f"{shard}: no report" for shard in summary["missing_shards"]]
-    bad += [f"check {check}: {result}" for check, result in summary["checks"].items() if result not in ("success", "skipped")]
-    return (
-        f"The periodic QA sweep is red on {summary['sha'][:9]}.\n\n"
-        + "\n".join(f"- {line}" for line in bad)
-        + f"\n\nRun: {summary['run_url']}\n"
-        + "`cargo agx ci status` names the failing scenarios. This does not block a deploy. "
-        + "Policy: docs/development/testing.md.\n"
-    )
-
-
-def gh(*args: str) -> str:
-    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
-
-
-def open_issue_number(repo: str) -> str | None:
-    listed = json.loads(gh("issue", "list", "-R", repo, "--state", "open", "--limit", "100", "--json", "number,title"))
-    for issue in listed:
-        if issue["title"] == ISSUE_TITLE:
-            return str(issue["number"])
-    return None
-
-
-def update_issue(repo: str, summary: dict) -> None:
-    number = open_issue_number(repo)
-    if is_red(summary):
-        if number is None:
-            gh("issue", "create", "-R", repo, "--title", ISSUE_TITLE, "--body", issue_text(summary))
-        else:
-            gh("issue", "comment", number, "-R", repo, "--body", issue_text(summary))
-    elif number is not None:
-        gh("issue", "close", number, "-R", repo, "--comment", f"Green again: {summary['run_url']}")
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("reports", type=Path)
     parser.add_argument("summary", type=Path)
-    parser.add_argument("--issue", action="store_true")
     args = parser.parse_args()
     results = shard_results(os.environ.get("QA_PERIODIC_SHARDS", ""))
     if not results:
@@ -179,12 +132,6 @@ def main() -> int:
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
             out.write(text)
-    if args.issue:
-        # A failed issue update must not hide the sweep's result.
-        try:
-            update_issue(repo, summary)
-        except (subprocess.CalledProcessError, json.JSONDecodeError, OSError) as err:
-            print(f"::warning::could not update the sweep issue: {err}", file=sys.stderr)
     return 1 if is_red(summary) else 0
 
 
