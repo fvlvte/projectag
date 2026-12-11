@@ -552,7 +552,8 @@ jobs:
         if: ${{ matrix.leg == 'checks' }}
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
-            --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests --id knurwy.clippy --id knurwy.start --id knurwy.start-tests
+            --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests --id knurwy.clippy --id knurwy.start --id knurwy.start-tests \
+            --id lobby-wire.tests --id lobby-wire.clippy --id knurwy.lobby-host --id knurwy.lobby-host-clippy
       - name: Unit tests (shipped feature set)
         if: ${{ matrix.leg == 'shipped' }}
         # Every `#[cfg(test)]` module in the crate, not only `schedule_tests`:
@@ -1178,7 +1179,7 @@ jobs:
         shell: bash
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
-            --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests
+            --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests --id knurwy.lobby-host
       - name: asset-store Windows adapter and winfs tests
         shell: bash
         run: |
