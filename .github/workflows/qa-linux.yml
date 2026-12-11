@@ -633,8 +633,8 @@ jobs:
         if: ${{ matrix.leg == 'checks' }}
         run: |
           cargo test --locked --manifest-path backend/Cargo.toml -p projectag-playtest-package --lib
-          cargo test --manifest-path backend/Cargo.toml -p actors360-common --features projectag-web
-          cargo clippy --locked --manifest-path backend/Cargo.toml -p actors360-common --features projectag-web --all-targets -- -D warnings
+          cargo test --manifest-path backend/Cargo.toml -p actors360-common -p knurwy-telemetry --features actors360-common/projectag-web
+          cargo clippy --locked --manifest-path backend/Cargo.toml -p actors360-common -p knurwy-telemetry --features actors360-common/projectag-web --all-targets -- -D warnings
           cargo test --manifest-path backend/Cargo.toml -p runtime-diagnostics --features diagnostics-system
           cargo test --manifest-path backend/Cargo.toml -p identity-policy --features server-reservations
       - name: Shared-core authority tests
