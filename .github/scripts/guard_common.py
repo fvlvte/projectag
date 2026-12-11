@@ -322,7 +322,7 @@ def _parse_key(raw: bytes) -> tuple[bytes, bytes]:
 
 def crypt_key(repo: Path | None = None) -> tuple[bytes, bytes] | None:
     """The key from GITCRYPT_KEY_B64 (Actions) or the unlocked clone, else None."""
-    encoded = os.environ.get("GITCRYPT_KEY_B64", "").strip()
+    encoded = "".join(os.environ.get("GITCRYPT_KEY_B64", "").split())
     if encoded:
         try:
             return _parse_key(base64.b64decode(encoded, validate=True))
@@ -485,7 +485,7 @@ class Finding:
 
 def report_findings(check: str, findings: list[Finding]) -> None:
     """Print field labels and rule names, never the text under inspection."""
-    for finding in findings:
+    for finding in dict.fromkeys(findings):
         print(f"{check}: {finding}", file=sys.stderr)
 
 
