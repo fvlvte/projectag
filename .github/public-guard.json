@@ -1,0 +1,59 @@
+{
+  "plaintext_paths": [
+    {
+      "path": ".github/**",
+      "reason": "GitHub reads workflows, actions and their scripts before any key is available."
+    }
+  ],
+  "repositories": {
+    "fvlvte/projectag": {
+      "strict_messages": false,
+      "no_agent_trailers": false
+    },
+    "fvlvte/knurwy": {
+      "strict_messages": true,
+      "no_agent_trailers": true
+    }
+  },
+  "checks": {
+    "gitcrypt": {}
+  },
+  "private_needles": "scripts/public-guard-needles.txt",
+  "reviewed_constants": [
+    {
+      "rule": "aws-key-id",
+      "fingerprint": "1a5d44a2dca19669",
+      "paths": [
+        ".github/scripts/r2_client.py"
+      ],
+      "reason": "Example access key of the Amazon S3 signature documentation, used by the signing self-test."
+    },
+    {
+      "rule": "secret-assignment",
+      "fingerprint": "78314b11be2e5815",
+      "paths": [
+        ".github/scripts/r2_client.py"
+      ],
+      "reason": "Example secret key of the same Amazon documentation page."
+    },
+    {
+      "rule": "ipv4-address",
+      "fingerprint": "ad563bf11f43fb38",
+      "paths": [
+        ".github/scripts/windows-runner-setup.ps1"
+      ],
+      "reason": "NuGet provider version number with four parts, not an address."
+    },
+    {
+      "rule": "private-topic",
+      "fingerprint": "85cb0f53de719c9d",
+      "paths": [
+        ".github/workflows/qa-linux.yml",
+        ".github/workflows/qa-periodic.yml",
+        ".github/workflows/qa-windows-harness.yml",
+        "backend/crates/request-signing/**"
+      ],
+      "reason": "Directory and package name of a crate. File names are public, so the workflows reveal nothing more."
+    }
+  ]
+}
