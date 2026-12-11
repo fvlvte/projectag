@@ -299,6 +299,7 @@ jobs:
           # run without an existing TMPDIR (no storage fallback); runners leave it unset.
           TMPDIR: ${{ runner.temp }}
         run: |
+          python3 -B -W error .github/scripts/tests/test_public_guard_repository.py
           python3 scripts/test_check_docs.py
           python3 scripts/test_check_suppressions.py
           python3 scripts/test_check_qa_homes.py

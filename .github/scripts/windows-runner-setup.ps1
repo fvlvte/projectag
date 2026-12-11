@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Prepares a fresh Windows machine as a self-hosted GitHub Actions runner for fvlvte/projectag.
+  Prepares a fresh Windows machine as a self-hosted GitHub Actions runner for the repository.
 
 .DESCRIPTION
   Installs, machine-wide, the tools the Windows jobs expect on a self-hosted runner
@@ -30,8 +30,9 @@
   # Elevated PowerShell (Run as administrator) on the new machine:
   Set-ExecutionPolicy -Scope Process Bypass -Force
   $s = Join-Path $env:TEMP 'windows-runner-setup.ps1'
-  Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/fvlvte/projectag/master/.github/scripts/windows-runner-setup.ps1 -OutFile $s
-  & $s -RunnerToken '<token>' -RunnerLabels heavy-gpu
+  $repo = '<owner>/<repo>'
+  Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$repo/master/.github/scripts/windows-runner-setup.ps1" -OutFile $s
+  & $s -RunnerUrl "https://github.com/$repo" -RunnerToken '<token>' -RunnerLabels heavy-gpu
 
 .EXAMPLE
   # Report what is installed and missing without changing anything:
@@ -43,7 +44,7 @@ param(
   [string]$RustToolchain = '1.99.1',
   [string]$ToolsRoot = 'C:\Rust',
   [string]$RunnerToken = '',
-  [string]$RunnerUrl = 'https://github.com/fvlvte/projectag',
+  [string]$RunnerUrl = '',
   [string]$RunnerName = $env:COMPUTERNAME,
   [string[]]$RunnerLabels = @('heavy-gpu'),
   [string]$RunnerDir = 'C:\actions-runner',
@@ -360,7 +361,21 @@ function Test-Setup {
   return ,$missing
 }
 
-Write-Step "Windows runner setup for $RunnerUrl ($(if ($CheckOnly) { 'check only' } else { 'install' }))"
+if (-not $RunnerUrl -and -not $CheckOnly -and $RunnerToken) {
+  $repo = ([string]$env:GITHUB_REPOSITORY).Trim()
+  if (-not $repo -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    $origin = git remote get-url origin 2>$null
+    if ($LASTEXITCODE -eq 0 -and $origin -match '^(https://github\.com/|ssh://git@github\.com(:22)?/|git@github\.com:)([^/]+/[^/]+)/?$') {
+      $repo = $Matches[3] -replace '\.git$', ''
+    }
+  }
+  if ($repo -notmatch '^[a-z0-9_.-]+/[a-z0-9_.-]+$' -or $repo.Split('/') -match '^\.{1,2}$') {
+    throw 'Set GITHUB_REPOSITORY to owner/repo, run in a GitHub checkout, or pass -RunnerUrl.'
+  }
+  $RunnerUrl = "https://github.com/$repo"
+}
+
+Write-Step "Windows runner setup ($(if ($CheckOnly) { 'check only' } else { 'install' }))"
 Update-SessionPath
 if (-not $CheckOnly) {
   Assert-Administrator

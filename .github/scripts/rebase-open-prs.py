@@ -47,12 +47,11 @@ credentials). No Paperclip credentials are needed or read.
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import sys
 
-REPO = os.environ.get("GITHUB_REPOSITORY", "fvlvte/projectag")
+from github_repository import repository_slug
 _PR_INPUT = re.compile(r"\bpr_number=([0-9]+)\b")
 # Dispatched after a sweep push, because that push starts nothing on its own.
 CHECK_WORKFLOWS = ("qa-linux.yml",)
@@ -91,7 +90,7 @@ def workflows_for(labels: list) -> list[str]:
 
 
 def dispatch_checks(
-    number: int, branch: str, labels: list, only: list[str] | None = None
+    repo: str, number: int, branch: str, labels: list, only: list[str] | None = None
 ) -> list[str]:
     failed: list[str] = []
     selected = None if only is None else set(only)
@@ -100,7 +99,7 @@ def dispatch_checks(
             continue
         out = run(
             "gh", "workflow", "run", workflow,
-            "--repo", REPO,
+            "--repo", repo,
             "--ref", branch,
             "-f", f"pr_number={number}",
             check=False,
@@ -133,13 +132,13 @@ def _run_covers_pr(row: dict, number: int, sha: str) -> bool:
     return _listed_pr_number(row) == str(number)
 
 
-def workflows_without_runs(number: int, sha: str, workflows: list[str]) -> tuple[list[str], list[str]]:
+def workflows_without_runs(repo: str, number: int, sha: str, workflows: list[str]) -> tuple[list[str], list[str]]:
     missing: list[str] = []
     unknown: list[str] = []
     for workflow in workflows:
         out = run(
             "gh", "run", "list",
-            "--repo", REPO,
+            "--repo", repo,
             "--workflow", workflow,
             "--commit", sha,
             "--limit", "30",
@@ -164,11 +163,16 @@ def workflows_without_runs(number: int, sha: str, workflows: list[str]) -> tuple
 
 
 def main() -> int:
+    try:
+        repo = repository_slug()
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
     run("git", "fetch", "origin", "master")
     master = run("git", "rev-parse", "origin/master").stdout.strip()
     print(f"master is now {master[:12]}")
 
-    prs = gh_json("pr", "list", "--repo", REPO, "--state", "open", "--json", "number,headRefName,isDraft,isCrossRepository,url,labels")
+    prs = gh_json("pr", "list", "--repo", repo, "--state", "open", "--json", "number,headRefName,isDraft,isCrossRepository,url,labels")
     rebased = skipped = conflicted = 0
     dispatch_failures: list[str] = []
     for pr in prs:
@@ -186,7 +190,7 @@ def main() -> int:
         remote_sha = run("git", "rev-parse", f"origin/{branch}").stdout.strip()
         base = run("git", "merge-base", remote_sha, master, check=False).stdout.strip()
         if base == master:
-            missing, unknown = workflows_without_runs(number, remote_sha, workflows_for(pr.get("labels")))
+            missing, unknown = workflows_without_runs(repo, number, remote_sha, workflows_for(pr.get("labels")))
             if unknown:
                 print(f"PR #{number} {branch}: could not list runs for {', '.join(unknown)}")
                 dispatch_failures.extend(f"#{number} {workflow}" for workflow in unknown)
@@ -197,7 +201,7 @@ def main() -> int:
                 )
                 dispatch_failures.extend(
                     f"#{number} {workflow}"
-                    for workflow in dispatch_checks(number, branch, pr.get("labels"), only=missing)
+                    for workflow in dispatch_checks(repo, number, branch, pr.get("labels"), only=missing)
                 )
             elif not unknown:
                 print(f"PR #{number} {branch}: already on {master[:12]}, checks present")
@@ -226,7 +230,7 @@ def main() -> int:
                 print(f"PR #{number} {branch}: rebased onto {master[:12]} and pushed")
                 dispatch_failures.extend(
                     f"#{number} {workflow}"
-                    for workflow in dispatch_checks(number, branch, pr.get("labels"))
+                    for workflow in dispatch_checks(repo, number, branch, pr.get("labels"))
                 )
                 rebased += 1
         run("git", "worktree", "remove", "--force", wt, check=False)

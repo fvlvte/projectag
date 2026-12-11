@@ -59,7 +59,8 @@
 # PAPERCLIP_QA_REQUIRED_ARTIFACTS lists evidence artifact names that must
 # contain at least one qa-report.json when their owning jobs were selected.
 set -euo pipefail
-export PAPERCLIP_REDACT_PY="$(cd "$(dirname "$0")" && pwd)/paperclip-redact.py"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+export PAPERCLIP_REDACT_PY="$SCRIPT_DIR/paperclip-redact.py"
 
 for report in "$@"; do
   [[ -f "$report" ]] || {
@@ -74,6 +75,9 @@ export PAPERCLIP_API_URL="${api%/}"
   printf 'PAPERCLIP_API_KEY is unset; QA gate was not posted\n' >&2
   exit 1
 }
+
+GITHUB_REPOSITORY="$(python3 "$SCRIPT_DIR/github_repository.py")"
+export GITHUB_REPOSITORY
 
 exec python3 - "$@" <<'PY'
 import importlib.util
@@ -113,7 +117,7 @@ JOBS = os.environ.get("PAPERCLIP_QA_JOBS", "").strip()
 HEAD = os.environ.get("PAPERCLIP_HEAD_SHA") or os.environ.get("GITHUB_SHA") or "unknown"
 PR_NUMBER = os.environ.get("PAPERCLIP_PR_NUMBER", "").strip()
 NIGHTLY = os.environ.get("PAPERCLIP_NIGHTLY", "") == "1"
-REPO = os.environ.get("GITHUB_REPOSITORY", "fvlvte/projectag")
+REPO = os.environ["GITHUB_REPOSITORY"]
 SERVER = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
 RUN_URL = f"{SERVER}/{REPO}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
 GH_TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
