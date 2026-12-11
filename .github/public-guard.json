@@ -16,7 +16,9 @@
     }
   },
   "checks": {
-    "gitcrypt": {}
+    "gitcrypt": {},
+    "public-text": {},
+    "plaintext-secrets": {}
   },
   "private_needles": "scripts/public-guard-needles.txt",
   "reviewed_constants": [
@@ -54,6 +56,23 @@
         "backend/crates/request-signing/**"
       ],
       "reason": "Directory and package name of a crate. File names are public, so the workflows reveal nothing more."
+    },
+    {
+      "rule": "secret-assignment",
+      "fingerprint": "cd372fb85148700f",
+      "paths": [
+        ".github/scripts/r2_client.py"
+      ],
+      "reason": "SHA-256 of the empty S3 request payload in the AWS signing fixture."
+    },
+    {
+      "rule": "secret-assignment",
+      "fingerprint": "35b623feff025bf8",
+      "paths": [
+        ".github/workflows/qa-linux.yml",
+        ".github/workflows/qa-periodic.yml"
+      ],
+      "reason": "Pinned checksum verified by sha256sum for the Windows git-crypt executable."
     }
   ]
 }

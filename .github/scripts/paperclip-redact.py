@@ -2,9 +2,8 @@
 """Redact secrets and security internals from outbound Paperclip / GitHub text.
 
 CI and agents run every comment, PR body and QA gate through ``redact`` before
-it leaves the host. Secrets are never posted. Hasher / proof-of-work and
-request-signing internals become ``[TOP SECRET]`` even on the company board
-unless a human is looking at private Actions artifacts.
+it leaves the host. Secrets are never posted. Security internals become
+``[TOP SECRET]`` even on the company board.
 
     python3 .github/scripts/paperclip-redact.py           # stdin -> stdout
     python3 .github/scripts/paperclip-redact.py --text T
@@ -18,6 +17,7 @@ import argparse
 import json
 import re
 import sys
+from pathlib import Path
 
 MARKER = "[TOP SECRET]"
 
@@ -60,32 +60,23 @@ _SECRET_RES = [
     re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
 ]
 
-# Topic needles stay in this file (the filter). Agent copy must not teach them.
-# Python's ``\b`` treats ``_`` as a word character, so it never fires inside a
-# snake_case identifier -- exactly the shape a quoted Rust test or function name
-# takes when an agent pastes one into a public PR body. Needles that can appear
-# that way use an alnum-only boundary instead, so ``_word_`` still matches.
-_NB = r"(?<![A-Za-z0-9])"
-_NA = r"(?![A-Za-z0-9])"
-_TOPIC_RES = [
-    re.compile(r"(?i)randomx[-\w]*"),
-    re.compile(r"(?i)xmrig"),
-    re.compile(r"(?i)argon2\w*"),
-    re.compile(rf"(?i){_NB}monero{_NA}"),
-    re.compile(r"(?i)tevador"),
-    re.compile(r"(?i)xworker-hash"),
-    re.compile(r"(?i)kind_pow"),
-    re.compile(r"(?i)proof[\s_-]+of[\s_-]+work"),
-    re.compile(r"(?i)native-request-signing"),
-    re.compile(r"(?i)projectag_request_signing"),
-    re.compile(r"(?i)request-signing"),
-    re.compile(r"(?i)x-projectag-request-(?:time|nonce|signature)"),
-    re.compile(r"(?i)(?:^|[\s\"'`/(])hash\.rs\b"),
-    # Underscore is a separator here (test names like foo_hasher_bar). Python
-    # ``\b`` treats ``_`` as a word character and would miss those.
-    re.compile(r"(?i)(?<![A-Za-z0-9])hasher(?![A-Za-z0-9])"),
-    re.compile(rf"(?i){_NB}(?:librandomx|randomx-rs|randomx_rs){_NA}"),
-]
+# The topic words are private themselves, so they are `private-topic` lines of
+# the encrypted needles file. Without the git-crypt key nothing is redacted and
+# nothing is sent: `redact` raises instead of returning text it did not judge.
+_topics: list[re.Pattern[str]] | None = None
+
+
+def _topic_res() -> list[re.Pattern[str]]:
+    global _topics
+    if _topics is None:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import guard_common as common
+
+        needles = common.load_needles(common.load_policy())
+        if not needles.available:
+            raise common.GuardError("the private needles are locked (no git-crypt key); refusing to pass text on")
+        _topics = [pattern for rule, pattern in needles.rules if rule == "private-topic"]
+    return _topics
 
 
 def _assign_sub(match: re.Match[str]) -> str:
@@ -104,7 +95,7 @@ def redact(text: str | None) -> str:
         out = rx.sub(MARKER, out)
     out = _ASSIGN.sub(_assign_sub, out)
     out = _BEARER.sub(_bearer_sub, out)
-    for rx in _TOPIC_RES:
+    for rx in _topic_res():
         out = rx.sub(MARKER, out)
     return out
 
