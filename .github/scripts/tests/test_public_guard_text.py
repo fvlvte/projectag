@@ -101,7 +101,10 @@ class TextTests(unittest.TestCase):
     def test_agent_attribution_is_repository_scoped(self):
         bot = "helper[bot]@users.noreply.github.com"
         sha = self.commit(SUBJECT + "\n\nCo-Authored-By: Codex <" + ADDRESS + ">", GIT_AUTHOR_EMAIL=bot)
-        self.assertEqual(self.check("refs/heads/topic", sha, [sha], "fvlvte/projectag"), [])
+        older_repo, = (
+            slug for slug in self.policy.repositories if not self.policy.no_agent_trailers(slug)
+        )
+        self.assertEqual(self.check("refs/heads/topic", sha, [sha], older_repo), [])
         found = self.check("refs/heads/topic", sha, [sha])
         self.assertIn(common.Finding("commit message", "agent-coauthor"), found)
         self.assertIn(common.Finding("author email", "agent-address"), found)

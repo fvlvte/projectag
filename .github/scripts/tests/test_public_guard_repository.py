@@ -1,6 +1,8 @@
 """Verify repository resolution and reject hard-coded legacy repository URLs."""
 
+import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +18,7 @@ from github_repository import repository_slug
 # Include URL and regex spellings without embedding a literal slug.
 LEGACY_OWNER = "fvlvte"
 LEGACY_REPO = "projectag"
+POLICY_PATH = b".github/public-guard.json"
 LEGACY_PATTERN = LEGACY_OWNER + r"(/|\\/|%2f)" + LEGACY_REPO
 
 
@@ -26,7 +29,15 @@ def legacy_references(root):
     )
     if result.returncode not in (0, 1):
         raise RuntimeError(f"git grep failed with exit code {result.returncode}")
-    return result.stdout.rstrip(b"\0").split(b"\0") if result.stdout else []
+    paths = result.stdout.rstrip(b"\0").split(b"\0") if result.stdout else []
+    if POLICY_PATH in paths:
+        # The guard selects its explicit repository policy by this key.
+        # Every other occurrence in that file is still subject to this check.
+        policy = json.loads((root / os.fsdecode(POLICY_PATH)).read_text())
+        policy.get("repositories", {}).pop(f"{LEGACY_OWNER}/{LEGACY_REPO}", None)
+        if not re.search(LEGACY_PATTERN, json.dumps(policy), re.IGNORECASE):
+            paths.remove(POLICY_PATH)
+    return paths
 
 
 class RepositoryGuard(unittest.TestCase):
