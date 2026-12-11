@@ -8,6 +8,8 @@ import re
 import subprocess
 import sys
 
+from github_repository import repository_slug
+
 _SHA = re.compile(r"[0-9a-fA-F]{40}")
 
 
@@ -67,12 +69,16 @@ def github_output(number: str, base: str, head: str, title: str, body: str) -> s
 def main() -> int:
     number = os.environ.get("DISPATCH_PR", "").strip()
     expected = os.environ.get("DISPATCH_SHA", "").strip()
-    repo = os.environ.get("GITHUB_REPOSITORY", "fvlvte/projectag")
     if not number.isdecimal():
         print("dispatch pr number is not an integer", file=sys.stderr)
         return 1
     if not _SHA.fullmatch(expected):
         print("dispatch sha is not a commit", file=sys.stderr)
+        return 1
+    try:
+        repo = repository_slug()
+    except ValueError as error:
+        print(error, file=sys.stderr)
         return 1
     pr, code, err = fetch_pr(number, repo)
     if pr is None:

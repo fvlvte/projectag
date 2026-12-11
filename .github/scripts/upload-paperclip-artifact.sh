@@ -16,7 +16,8 @@
 # PAPERCLIP_DOWNLOAD_URL, PAPERCLIP_MAX_ATTACHMENT_BYTES, PAPERCLIP_RUN_ID,
 # GITHUB_REF_NAME / GITHUB_HEAD_REF / GITHUB_SHA.
 set -euo pipefail
-REDACT_PY="$(cd "$(dirname "$0")" && pwd)/paperclip-redact.py"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REDACT_PY="$SCRIPT_DIR/paperclip-redact.py"
 
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 log() { printf '%s\n' "$*"; }
@@ -96,7 +97,12 @@ if [[ -z "$issue_id" ]]; then
 fi
 
 sha="${GITHUB_SHA:-}"
-run_url="${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}"
+server="${GITHUB_SERVER_URL:-https://github.com}"
+repo="$(python3 "$SCRIPT_DIR/github_repository.py" 2>/dev/null)" || repo=""
+run_url="unavailable"
+if [[ -n "$repo" && -n "${GITHUB_RUN_ID:-}" ]]; then
+  run_url="$server/$repo/actions/runs/$GITHUB_RUN_ID"
+fi
 max_bytes="${PAPERCLIP_MAX_ATTACHMENT_BYTES:-10485760}"
 
 github_zip_url() {
@@ -104,8 +110,7 @@ github_zip_url() {
     printf '%s\n' "$PAPERCLIP_DOWNLOAD_URL"
     return
   fi
-  local repo="${GITHUB_REPOSITORY:-fvlvte/projectag}"
-  local server="${GITHUB_SERVER_URL:-https://github.com}"
+  [[ -n "$repo" ]] || return 0
   local short=""
   if [[ ${#sha} -ge 12 ]]; then
     short="$(printf '%s' "$sha" | cut -c1-12)"

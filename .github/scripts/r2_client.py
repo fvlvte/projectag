@@ -539,7 +539,7 @@ class R2Client:
                     f" — token cannot write s3://{self.bucket} on {self.host}. "
                     "Mint a Cloudflare R2 S3 User API token with Object Read & Write "
                     "on this bucket and set R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY "
-                    "on fvlvte/projectag (not an account API token, not inbox/CDN-only)."
+                    "on the repository (not an account API token, not inbox/CDN-only)."
                 )
             die(f"PutObject {key} HTTP {status}: {body[:500]!r}{hint}")
         log(f"uploaded s3://{self.bucket}/{key} ({size} bytes)")
