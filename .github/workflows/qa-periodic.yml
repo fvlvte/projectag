@@ -633,16 +633,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Install git-crypt
-        # Chocolatey no longer carries git-crypt; use the upstream Windows
-        # release binary pinned by digest.
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/bin"
-          curl -fsSL --retry 5 -o "$HOME/bin/git-crypt.exe" https://github.com/AGWA/git-crypt/releases/download/0.7.0/git-crypt-0.7.0-x86_64.exe
-          echo "8c54a3b583cd4fc1483c952480116a9c86f771b02d4403fc6d3627b26cf146e2  $HOME/bin/git-crypt.exe" | sha256sum -c -
-          cygpath -w "$HOME/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/git-crypt-windows
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
