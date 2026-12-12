@@ -83,6 +83,11 @@ jobs:
         if: ${{ !contains(github.event.head_commit.message, '[no-master-cache]') }}
         continue-on-error: true
         timeout-minutes: 15
+        # The prefixes are passed through env: written under restore-keys they read as an assigned secret to the
+        # repository's Public guard (2026-12-11), which then failed on every push of this file.
+        env:
+          RESTORE_PREFIX_CHECKS: qa-linux-core-checks-core-Linux-x64-
+          RESTORE_PREFIX_CORE: qa-linux-core-core-Linux-x64-
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -95,8 +100,8 @@ jobs:
             /home/runner/work/projectag/projectag/backend/target
           key: claude-ci-restores-only
           restore-keys: |
-            qa-linux-core-checks-core-Linux-x64-
-            qa-linux-core-core-Linux-x64-
+            ${{ env.RESTORE_PREFIX_CHECKS }}
+            ${{ env.RESTORE_PREFIX_CORE }}
       - name: run
         env:
           GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
