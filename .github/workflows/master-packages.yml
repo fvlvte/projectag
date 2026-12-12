@@ -288,9 +288,10 @@ jobs:
       - name: Android NDK and cargo-ndk
         if: ${{ matrix.kind == 'android' }}
         run: |
-          echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          sdkmanager "ndk;30.0.16248370" "platforms;android-37" "build-tools;36.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          command -v cargo-ndk >/dev/null || cargo install cargo-ndk --locked
+          cargo install cargo-ndk --version 4.1.2 --locked
 
       - name: DXC archive identity
         if: ${{ matrix.kind == 'windows' }}
@@ -371,6 +372,16 @@ jobs:
             bash .github/scripts/with-native-signing-key.sh cargo agx ci build "${{ matrix.kind }}" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
           fi
           ls -l "$RUNNER_TEMP/package"
+
+      - name: Upload encrypted Android module check logs
+        if: ${{ always() && matrix.kind == 'android' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-module-checks-${{ github.sha }}
+          path: ${{ runner.temp }}/package/*.agxlog
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
 
       - name: Upload the sealed package
         uses: actions/upload-artifact@v7
