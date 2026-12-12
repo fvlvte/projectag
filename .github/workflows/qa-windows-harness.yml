@@ -242,6 +242,17 @@ jobs:
           python (Join-Path $pack "scripts\test-desktop-updater.py") --launcher (Join-Path $pack "start.exe") --output (Join-Path $results "desktop-updater-runtime.json")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Knurwy self-update success, refusal and interrupted download
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
+          $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
+          $info = (Get-Item (Join-Path $pack "knurwy-new.exe")).VersionInfo
+          if ($info.ProductName -ne "Knurwy Launcher" -or $info.FileDescription -ne "Knurwy Launcher") { throw "Incorrect Knurwy version resources" }
+          python (Join-Path $pack "scripts\run-knurwy-self-update.py") --pack $pack --output (Join-Path $results "knurwy-self-update.json")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Run Windows updater packed-store tests
         shell: pwsh
         run: |
@@ -480,6 +491,17 @@ jobs:
           $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
           New-Item -ItemType Directory -Force -Path $results | Out-Null
           python (Join-Path $pack "scripts\test-desktop-updater.py") --launcher (Join-Path $pack "start.exe") --output (Join-Path $results "desktop-updater-runtime.json")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Knurwy self-update success, refusal and interrupted download
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
+          $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
+          $info = (Get-Item (Join-Path $pack "knurwy-new.exe")).VersionInfo
+          if ($info.ProductName -ne "Knurwy Launcher" -or $info.FileDescription -ne "Knurwy Launcher") { throw "Incorrect Knurwy version resources" }
+          python (Join-Path $pack "scripts\run-knurwy-self-update.py") --pack $pack --output (Join-Path $results "knurwy-self-update.json")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run Windows updater packed-store tests
