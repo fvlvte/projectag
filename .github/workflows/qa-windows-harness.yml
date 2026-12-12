@@ -253,6 +253,15 @@ jobs:
           python (Join-Path $pack "scripts\run-knurwy-self-update.py") --pack $pack --output (Join-Path $results "knurwy-self-update.json")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Knurwy native install, repair, removal and installed self-update
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
+          $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
+          python (Join-Path $pack "scripts\run-knurwy-setup.py") --pack $pack --output (Join-Path $results "knurwy-setup")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Run Windows updater packed-store tests
         shell: pwsh
         run: |
@@ -502,6 +511,15 @@ jobs:
           $info = (Get-Item (Join-Path $pack "knurwy-new.exe")).VersionInfo
           if ($info.ProductName -ne "Knurwy Launcher" -or $info.FileDescription -ne "Knurwy Launcher") { throw "Incorrect Knurwy version resources" }
           python (Join-Path $pack "scripts\run-knurwy-self-update.py") --pack $pack --output (Join-Path $results "knurwy-self-update.json")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Knurwy native install, repair, removal and installed self-update
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
+          $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
+          python (Join-Path $pack "scripts\run-knurwy-setup.py") --pack $pack --output (Join-Path $results "knurwy-setup")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run Windows updater packed-store tests
