@@ -177,6 +177,32 @@ jobs:
           shutil.copy2(executables[0], root / "projectag-qa-windows" / "updater-tests.exe")
           PY
 
+      - name: Build Windows setup boundary tests
+        run: |
+          set -euo pipefail
+          for variant in ordinary private; do
+            features=launcher-ui,knurwy
+            [[ "$variant" != private ]] || features=knurwy-qa
+            RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Ctarget-feature=+crt-static" \
+              CARGO_TARGET_DIR="$PWD/target/qa-pack" \
+              cargo xwin test --locked --release --no-default-features --features "$features" \
+                --bin start --no-run --target x86_64-pc-windows-msvc \
+                --message-format=json-render-diagnostics > "$RUNNER_TEMP/setup-$variant-tests.jsonl"
+            VARIANT="$variant" python3 - <<'PYTEST'
+          import json, os, pathlib, shutil
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          variant = os.environ["VARIANT"]
+          messages = [json.loads(line) for line in (root / f"setup-{variant}-tests.jsonl").read_text().splitlines()]
+          executables = [message["executable"] for message in messages
+                         if message.get("reason") == "compiler-artifact"
+                         and message["target"]["name"] == "start"
+                         and message["profile"]["test"] and message.get("executable")]
+          if len(executables) != 1:
+              raise SystemExit(f"expected one {variant} setup test executable, got {executables}")
+          shutil.copy2(executables[0], root / "projectag-qa-windows" / f"setup-{variant}-tests.exe")
+          PYTEST
+          done
+
       - name: Zip private QA pack
         run: |
           (
@@ -252,6 +278,20 @@ jobs:
           if ($info.ProductName -ne "Knurwy Launcher" -or $info.FileDescription -ne "Knurwy Launcher") { throw "Incorrect Knurwy version resources" }
           python (Join-Path $pack "scripts\run-knurwy-self-update.py") --pack $pack --output (Join-Path $results "knurwy-self-update.json")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Windows setup marker and private-root boundary tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
+          $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
+          New-Item -ItemType Directory -Force $results | Out-Null
+          foreach ($variant in @("ordinary", "private")) {
+            $log = Join-Path $results "setup-$variant-tests.log"
+            & (Join-Path $pack "setup-$variant-tests.exe") setup::tests:: --test-threads=1 --nocapture | Tee-Object -FilePath $log
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ((Get-Content -Raw $log) -notmatch 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;') { throw "Setup boundary tests did not execute" }
+          }
 
       - name: Knurwy native install, repair, removal and installed self-update
         shell: pwsh
@@ -512,6 +552,20 @@ jobs:
           if ($info.ProductName -ne "Knurwy Launcher" -or $info.FileDescription -ne "Knurwy Launcher") { throw "Incorrect Knurwy version resources" }
           python (Join-Path $pack "scripts\run-knurwy-self-update.py") --pack $pack --output (Join-Path $results "knurwy-self-update.json")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Windows setup marker and private-root boundary tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
+          $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
+          New-Item -ItemType Directory -Force $results | Out-Null
+          foreach ($variant in @("ordinary", "private")) {
+            $log = Join-Path $results "setup-$variant-tests.log"
+            & (Join-Path $pack "setup-$variant-tests.exe") setup::tests:: --test-threads=1 --nocapture | Tee-Object -FilePath $log
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ((Get-Content -Raw $log) -notmatch 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;') { throw "Setup boundary tests did not execute" }
+          }
 
       - name: Knurwy native install, repair, removal and installed self-update
         shell: pwsh
