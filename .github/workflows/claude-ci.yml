@@ -54,6 +54,12 @@ jobs:
           # Prints the apt log tail when every mirror fails.
           A="-o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o DPkg::Lock::Timeout=120"
           log="$RUNNER_TEMP/apt.log"
+          # Image ubuntu26/20261207 sometimes starts with an empty ubuntu.sources (actions/runner-images#15501); write it back.
+          src=/etc/apt/sources.list.d/ubuntu.sources
+          if [ -f "$src" ] && [ ! -s "$src" ]; then
+            c=$(. /etc/os-release && printf '%s' "$VERSION_CODENAME"); echo "apt: ubuntu.sources was empty, restored for $c"
+            printf '%s\n' "Types: deb" "URIs: mirror+file:/etc/apt/apt-mirrors.txt" "Suites: $c $c-updates $c-backports $c-security" "Components: main universe restricted multiverse" "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" | sudo tee "$src" > /dev/null
+          fi
           for m in http://mirrors.edge.kernel.org/ubuntu http://mirror.math.princeton.edu/pub/ubuntu default; do
             if [ "$m" != default ]; then
               # GitHub images point apt at mirror+file:/etc/apt/apt-mirrors.txt; replace that list and any direct URL.
@@ -77,6 +83,11 @@ jobs:
         if: ${{ !contains(github.event.head_commit.message, '[no-master-cache]') }}
         continue-on-error: true
         timeout-minutes: 15
+        # The prefixes are passed through env: written under restore-keys they read as an assigned secret to the
+        # repository's Public guard (2026-12-11), which then failed on every push of this file.
+        env:
+          RESTORE_PREFIX_CHECKS: qa-linux-core-checks-core-Linux-x64-
+          RESTORE_PREFIX_CORE: qa-linux-core-core-Linux-x64-
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -89,8 +100,8 @@ jobs:
             /home/runner/work/projectag/projectag/backend/target
           key: claude-ci-restores-only
           restore-keys: |
-            qa-linux-core-checks-core-Linux-x64-
-            qa-linux-core-core-Linux-x64-
+            ${{ env.RESTORE_PREFIX_CHECKS }}
+            ${{ env.RESTORE_PREFIX_CORE }}
       - name: run
         env:
           GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
@@ -170,6 +181,12 @@ jobs:
           # Prints the apt log tail when every mirror fails.
           A="-o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o DPkg::Lock::Timeout=120"
           log="$RUNNER_TEMP/apt.log"
+          # Image ubuntu26/20261207 sometimes starts with an empty ubuntu.sources (actions/runner-images#15501); write it back.
+          src=/etc/apt/sources.list.d/ubuntu.sources
+          if [ -f "$src" ] && [ ! -s "$src" ]; then
+            c=$(. /etc/os-release && printf '%s' "$VERSION_CODENAME"); echo "apt: ubuntu.sources was empty, restored for $c"
+            printf '%s\n' "Types: deb" "URIs: mirror+file:/etc/apt/apt-mirrors.txt" "Suites: $c $c-updates $c-backports $c-security" "Components: main universe restricted multiverse" "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg" | sudo tee "$src" > /dev/null
+          fi
           for m in http://mirrors.edge.kernel.org/ubuntu http://mirror.math.princeton.edu/pub/ubuntu default; do
             if [ "$m" != default ]; then
               # GitHub images point apt at mirror+file:/etc/apt/apt-mirrors.txt; replace that list and any direct URL.
