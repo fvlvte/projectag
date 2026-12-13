@@ -553,7 +553,7 @@ jobs:
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests --id knurwy.clippy --id knurwy.start --id knurwy.start-tests \
-            --id lobby-wire.tests --id lobby-wire.clippy --id knurwy.lobby-host --id knurwy.lobby-host-clippy
+            --id lobby-wire.tests --id lobby-wire.clippy --id knurwy.lobby-host --id knurwy.lobby-host-clippy --id py.knurwy-self-update
       - name: Unit tests (shipped feature set)
         if: ${{ matrix.leg == 'shipped' }}
         # Every `#[cfg(test)]` module in the crate, not only `schedule_tests`:
