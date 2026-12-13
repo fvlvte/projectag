@@ -1,6 +1,6 @@
 # Shippable build packages for each train commit. The release gates run as
 # parallel shards (`gates`, one job per `cargo agx ci shards` entry) beside
-# the platform packages (`package`). macOS is two jobs (`macos-part`): the
+# the platform packages (`package` and `mobile-package`). macOS is two jobs (`macos-part`): the
 # desktop clients and the play-test helper do not share dist artifacts, so
 # they compile at the same time and `macos-seal` seals the one package deploy
 # downloads. Each build job runs `cargo agx ci build`: the same agx compile
@@ -212,15 +212,8 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
-      # iOS keeps its own macOS runner (owner decision 2026-11-01) and builds
-      # beside the two macos-part jobs. macos is not a row of this matrix.
       matrix:
         include:
-          - kind: ios
-            os: macos-latest
-            targets: aarch64-apple-ios
-            # build_rust_deps.sh builds the iOS app into its own target dir.
-            workspaces: mobile -> ios/build/cargo
           - kind: windows
             os: ubuntu-latest
             targets: x86_64-pc-windows-gnu
@@ -229,15 +222,11 @@ jobs:
             os: ubuntu-latest
             targets: wasm32-unknown-unknown
             workspaces: ""
-          - kind: android
-            os: ubuntu-latest
-            targets: aarch64-linux-android
-            workspaces: ""
           - kind: backend
             os: ubuntu-latest
             targets: ""
             workspaces: ""
-    steps:
+    steps: &package-steps
       - uses: actions/checkout@v7
         with:
           # Build and store derivation require full first-parent history;
@@ -380,6 +369,28 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
+
+  # Check the ref before expanding the matrix so a desktop train allocates
+  # neither a mobile runner nor a mobile toolchain. Other refs build both.
+  mobile-package:
+    if: ${{ !startsWith(github.ref, 'refs/heads/train/desktop/') }}
+    name: ${{ matrix.kind }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: ios
+            os: macos-latest
+            targets: aarch64-apple-ios
+            # build_rust_deps.sh builds the iOS app into its own target dir.
+            workspaces: mobile -> ios/build/cargo
+          - kind: android
+            os: ubuntu-latest
+            targets: aarch64-linux-android
+            workspaces: ""
+    steps: *package-steps
 
   macos-seal:
     name: macos

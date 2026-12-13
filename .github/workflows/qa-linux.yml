@@ -1204,6 +1204,7 @@ jobs:
 
   ios-voice-io-race:
     name: iOS voice callback race
+    if: ${{ !startsWith(github.ref, 'refs/heads/train/desktop/') }}
     runs-on: macos-latest
     timeout-minutes: 30
     env:
@@ -1264,8 +1265,23 @@ jobs:
       - name: Every job passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          DESKTOP: ${{ startsWith(github.ref, 'refs/heads/train/desktop/') }}
+          IOS_RESULT: ${{ needs.ios-voice-io-race.result }}
         run: |
-          echo "job results: $RESULTS"
+          set -euo pipefail
+          expected_skips=0
+          if [ "$DESKTOP" = true ]; then
+            test "$IOS_RESULT" = skipped
+            expected_skips=1
+          else
+            test "$IOS_RESULT" = success
+          fi
+          skips=0
           for result in $RESULTS; do
-            [ "$result" = success ] || { echo "master gate failed"; exit 1; }
+            case "$result" in
+              success) ;;
+              skipped) skips=$((skips + 1)) ;;
+              *) echo "master gate failed"; exit 1 ;;
+            esac
           done
+          test "$skips" -eq "$expected_skips"
