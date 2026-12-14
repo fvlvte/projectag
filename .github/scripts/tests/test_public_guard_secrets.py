@@ -55,17 +55,35 @@ class SecretTests(unittest.TestCase):
             workflow = repo / ".github/workflows/work.yml"
             workflow.parent.mkdir(parents=True)
             token = "ghp_" + "X" * 24
-            workflow.write_text("env:\n  TEST_TOKEN: " + token)
+            title = "Unannounced Example"
+            code = "example-codename"
+            rules = repo / self.policy.needles_file
+            rules.parent.mkdir(parents=True, exist_ok=True)
+            rules.write_text(f"private-title\t{title}\nprivate-title-code\traw:{code}\n")
+            workflow.write_text(f"name: {title.upper()}\nenv:\n  TEST_TOKEN: {token}")
+            named_workflow = workflow.with_name(f"{code}.yml")
+            named_workflow.write_text("name: Scheduled checks\n")
+            encrypted = repo / "payloads" / f"prefix-{code}suffix.bin"
+            encrypted.parent.mkdir()
+            encrypted.write_bytes(common.CRYPT_MAGIC + token.encode() + title.encode())
+            self.assertFalse(self.policy.is_plaintext(encrypted.relative_to(repo).as_posix()))
             git("add", ".")
             git("commit", "-qm", "first")
             first = git("rev-parse", "HEAD")
             workflow.unlink()
+            named_workflow.unlink()
             git("commit", "-qam", "second")
             last = git("rev-parse", "HEAD")
-            self.assertEqual(guard.check([], [last], self.policy, repo, None), [])
+            # The encrypted file was inherited unchanged by this commit.
+            self.assertEqual(guard.check([], [last], self.policy, repo, None), [
+                common.Finding("repository path", "private-title-code"),
+            ])
             found = guard.check([], [first, last], self.policy, repo, None)
             self.assertIn(common.Finding("plaintext file", "github-token"), found)
-            self.assertNotIn(token, str(found))
+            self.assertIn(common.Finding("plaintext file", "private-title"), found)
+            self.assertIn(common.Finding("repository path", "private-title-code"), found)
+            for private_value in (token, title, code):
+                self.assertNotIn(private_value, str(found))
             self.assertNotIn(workflow.name, str(found))
 
 

@@ -127,6 +127,7 @@ jobs:
           python3 scripts/build-skirmish-web-assets.py --out "$RUNNER_TEMP/skirmish-web-assets"
           python3 scripts/check-skirmish-performance.py payload --tier web --assets "$RUNNER_TEMP/skirmish-web-assets"
           rm -rf "$RUNNER_TEMP/skirmish-web-assets"
+          bash scripts/mystery-ci.sh static
           python3 scripts/check-ui-glyphs.py
           python3 scripts/test_check_ui_glyphs.py
           python3 scripts/test_count_loc.py
@@ -270,6 +271,7 @@ jobs:
             echo "== cargo fmt --check ($root)"
             (cd "$root" && cargo fmt --check)
           done
+          bash scripts/mystery-ci.sh format
 
   static-worldforge:
     # The worldforge Python suite (checks.toml py.worldforge) as two halves,
@@ -522,6 +524,11 @@ jobs:
           set -euo pipefail
           cargo test --locked --manifest-path crates/skirmish-client/Cargo.toml
           cargo clippy --locked --no-deps --all-targets --manifest-path crates/skirmish-client/Cargo.toml -- -D warnings
+      - name: Mystery compile and tests
+        if: ${{ matrix.leg == 'checks' }}
+        env:
+          CARGO_TARGET_DIR: target
+        run: bash scripts/mystery-ci.sh compile
       - name: Independent Moonlight browser checks
         if: ${{ matrix.leg == 'checks' }}
         # Resolve the standalone host separately so product features cannot

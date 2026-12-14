@@ -232,7 +232,7 @@ jobs:
             libx11-dev libxi-dev \
             libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libvulkan-dev \
             xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri vulkan-tools \
-            postgresql postgresql-contrib
+            postgresql postgresql-contrib python3-numpy python3-pil
           sudo systemctl stop postgresql || true
           echo "/usr/lib/postgresql/$(ls /usr/lib/postgresql | sort -V | tail -1)/bin" >> "$GITHUB_PATH"
           ldconfig -p | grep -F libxkbcommon-x11.so.0
@@ -347,6 +347,10 @@ jobs:
             --id examples.harmony.clippy --id examples.harmony.clippy-bin --id examples.harmony.clippy-web \
             --id examples.harmony-crab-courier.clippy-bin --id examples.harmony-tiled-starter.clippy-bin \
             --id py.build-shores-512 --id py.worldgen --id py.shores-eleven
+      - name: Mystery periodic checks
+        if: ${{ !cancelled() && matrix.shard == 'backend' }}
+        timeout-minutes: 30
+        run: bash scripts/mystery-ci.sh periodic
       - name: Crowd load gate
         # Real-socket crowd load (docs/operations/server-capacity.md): the
         # service and gateway from the hosted fixture build above, on an
