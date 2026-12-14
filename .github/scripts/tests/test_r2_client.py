@@ -135,8 +135,8 @@ class Handler(BaseHTTPRequestHandler):
             etag = f'{md5(b"".join(md5(parts[n]).digest() for n in sorted(parts))).hexdigest()}-{len(parts)}'
             if state.bad_complete_etag:
                 etag = "wrong"
-            self.respond(200, f'<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><ETag>"{etag}"</ETag></CompleteMultipartUploadResult>'.encode())
             del state.uploads[query["uploadId"][0]]
+            self.respond(200, f'<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><ETag>"{etag}"</ETag></CompleteMultipartUploadResult>'.encode())
         elif operation == "abort":
             if state.abort_error:
                 self.respond(403, b"abort denied")
@@ -206,7 +206,18 @@ class UploadTests(unittest.TestCase):
     def test_multipart_retries_only_the_failed_part(self):
         self.multipart()
         self.server.drops["part-2"] = 2
-        self.upload()
+        # Observe the commit boundary before the client can read the response.
+        pending_at_completion = []
+        respond = Handler.respond
+
+        def observe(handler, status, body=b"", headers=None):
+            if body.startswith(b"<CompleteMultipartUploadResult"):
+                pending_at_completion.append(list(handler.server.uploads))
+            respond(handler, status, body, headers)
+
+        with patch.object(Handler, "respond", observe):
+            self.upload()
+        self.assertEqual(pending_at_completion, [[]])
         self.assertEqual(self.server.attempts, {"create": 1, "part-1": 1, "part-2": 3, "part-3": 1, "complete": 1})
         self.assertEqual(self.server.objects["/test-bucket/android.apk"][0], DATA)
         self.assertEqual(self.server.uploads, {})
