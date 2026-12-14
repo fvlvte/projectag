@@ -633,7 +633,7 @@ jobs:
         if: ${{ matrix.leg == 'checks' }}
         run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id client.lib.qa-harness
       - name: Backend product dependency and routing boundaries
-        if: ${{ matrix.leg == 'checks' }}
+        if: ${{ matrix.leg == 'services' }}
         # The compile check omits the hosted-admission feature: Actions swaps
         # its native crate for an empty stub (scripts/vendor-pack.py), so it
         # cannot compile here. backend/Dockerfile builds it from the real
@@ -647,10 +647,10 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.auth-service.unit
           cargo test --manifest-path backend/Cargo.toml -p config-service --no-default-features
       - name: Shipped service image leaves hosted admission off
-        if: ${{ matrix.leg == 'checks' }}
+        if: ${{ matrix.leg == 'services' }}
         run: python3 scripts/ci-hosted-admission-guards.py
       - name: Shared backend infrastructure
-        if: ${{ matrix.leg == 'checks' }}
+        if: ${{ matrix.leg == 'services' }}
         run: |
           cargo test --locked --manifest-path backend/Cargo.toml -p projectag-playtest-package --lib
           cargo test --manifest-path backend/Cargo.toml -p actors360-common -p knurwy-telemetry --features actors360-common/projectag-web
@@ -1009,6 +1009,26 @@ jobs:
           grep -Ei 'llvmpipe|lavapipe' "$RUNNER_TEMP/vulkaninfo-summary.txt"
       - name: QA doctor
         run: cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa doctor --json
+      - name: Registry and generated network game
+        if: ${{ matrix.shard == 2 }}
+        timeout-minutes: 45
+        run: |
+          cargo agx check --id game.registry --id game.generated > "$RUNNER_TEMP/game-scaffold.log" 2>&1
+      - name: Game privacy and live Knurwy relay
+        if: ${{ matrix.shard == 4 }}
+        timeout-minutes: 45
+        run: |
+          cargo agx check --id game.private-gateway > "$RUNNER_TEMP/game-private-gateway.log" 2>&1
+      - name: Registry game check evidence
+        if: ${{ always() && (matrix.shard == 2 || matrix.shard == 4) }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: registry-game-checks-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/game-scaffold.log
+            ${{ runner.temp }}/game-private-gateway.log
+          if-no-files-found: warn
+          retention-days: 14
       - name: Hosted map through real Caddy
         if: ${{ matrix.shard == 3 }}
         # cargo test --lib of projectag-client. It does not run either
