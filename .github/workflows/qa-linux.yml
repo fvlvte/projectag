@@ -735,7 +735,9 @@ jobs:
           bash .github/scripts/apt-update.sh
           sudo apt-get install -y git-crypt pkg-config libssl-dev cmake clang lld llvm postgresql postgresql-contrib
           sudo systemctl stop postgresql || true
-          echo "/usr/lib/postgresql/$(ls /usr/lib/postgresql | sort -V | tail -1)/bin" >> "$GITHUB_PATH"
+          pg_bin="$(printf '%s\n' /usr/lib/postgresql/[0-9]*/bin | sort -V | tail -1)"
+          test -x "$pg_bin/pg_ctl"
+          echo "$pg_bin" >> "$GITHUB_PATH"
       - name: Unlock git-crypt
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
@@ -778,31 +780,64 @@ jobs:
         # Sequential on purpose: the ranking and exchange scripts both bind
         # loopback port 55441. items.delivery.audit runs in qa-periodic.
         run: |
-          cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa run \
+          # Keep per-scenario files private and collect only this invocation's two reports.
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/backend-scenarios.XXXXXX")"
+          runner_status=0
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- qa run --output "$work/run" \
             identity.web-accounts economy.ranking.playtime recovery.maintenance-rollout \
             items.content-audit world-content.shores-migration \
             world-content.gm-playtest-helper world-content.map-publication \
             recovery.ownership-database economy.boss-rewards \
-            || echo "::warning::backend scenario failures; see the report below"
-          # Wrapped cargo/test output shares stdout with the runner, so the
-          # report file named by output/qa/latest.txt is the machine-readable
-          # result, not stdout.
-          REPORT_DIR="$(cat output/qa/latest.txt)"
-          mkdir -p "$RUNNER_TEMP/qa-backend/scenarios"
-          cp "$REPORT_DIR"/qa-report.json "$REPORT_DIR"/report.md "$RUNNER_TEMP/qa-backend/scenarios/" 2>/dev/null || true
-          python3 - "$REPORT_DIR/qa-report.json" <<'PY'
+            || runner_status=$?
+          if (( runner_status != 0 )); then
+            echo "::error::Backend QA runner exited with status $runner_status"
+          fi
+          reports="$RUNNER_TEMP/qa-backend/scenarios"
+          mkdir -p "$reports"
+          cp "$work/run/qa-report.json" "$work/run/report.md" "$reports/"
+          python3 - "$reports/qa-report.json" "$runner_status" "$work/run" <<'PY'
           import json, sys
-          report = json.load(open(sys.argv[1]))
+          from pathlib import Path
+          with open(sys.argv[1]) as stream:
+              report = json.load(stream)
           required = {"identity.web-accounts", "economy.ranking.playtime", "recovery.maintenance-rollout", "items.content-audit", "world-content.shores-migration", "world-content.gm-playtest-helper", "world-content.map-publication", "recovery.ownership-database", "economy.boss-rewards"}
-          passed = {s["id"] for s in report.get("scenarios", []) if s.get("result") == "pass"}
-          failed = required - passed
-          for s in report.get("scenarios", []):
-              print(f"{s['id']}: {s['result']} ({s.get('duration_ms', 0)} ms) {s.get('detail', '')[:120]}")
-          for n in report.get("not_run", []):
-              print(f"{n['id']}: not run: {n.get('reason', '')[:120]}")
+          results = {name: [] for name in required}
+          for key in ("scenarios", "blocked", "not_run"):
+              if not isinstance(report.get(key), list):
+                  sys.exit(f"Invalid backend QA report section {key}")
+              for row in report[key]:
+                  name = row["id"]
+                  if name not in required:
+                      sys.exit("Unexpected backend scenario")
+                  result = row["result"] if key == "scenarios" else key
+                  results[name].append(result)
+                  print(f"{name}: {result} ({row.get('duration_ms', 0)} ms)")
+          failed = {name for name, rows in results.items() if rows != ["pass"]}
           if failed:
               print("Required scenarios did not pass: " + ", ".join(sorted(failed)))
-          sys.exit(1 if failed else 0)
+          if failed or int(sys.argv[2]):
+              sys.exit(1)
+          # These scenarios invoke the registered check executor instead of a second shell run.
+          registered = {
+              "items.content-audit": ("backend.projectag-service-content-audit", "content-audit"),
+              "world-content.shores-migration": ("backend.projectag-shores-migration", "shores-migration"),
+              "world-content.map-publication": ("backend.projectag-publication-database", "publication"),
+              "recovery.ownership-database": ("backend.projectag-ownership-database", "ownership"),
+          }
+          for scenario, (identifier, harness) in registered.items():
+              with (Path(sys.argv[3]) / f"{scenario}.check.json").open() as stream:
+                  proof = json.load(stream)
+              check, = proof["checks"]
+              if (proof["schema_version"] != 1 or proof["state"] != "completed"
+                      or proof["exit_code"] != 0 or proof["error"] is not None
+                      or proof["request"]["dry_run"] is not False or proof["request"]["ids"] != [identifier]
+                      or check["id"] != identifier or check["status"] != "passed"
+                      or check["scheduled"] is not True or check["duration_ms"] is None
+                      or check["workspace"] != "." or check["warning_policy"] != "always"
+                      or check["commands"] != [["bash", f"backend/scripts/test-projectag-{harness}.sh"]]):
+                  sys.exit(f"Missing successful execution of {identifier} for {scenario}")
+              print(f"{identifier}: passed through {scenario}")
           PY
       - name: Registered service database boundaries
         if: ${{ matrix.leg == 'boundaries' }}
@@ -810,11 +845,7 @@ jobs:
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id backend.projectag-service.delivery \
-            --id backend.projectag-ownership-database \
             --id backend.projectag-characters \
-            --id backend.projectag-service-content-audit \
-            --id backend.projectag-publication-database \
-            --id backend.projectag-shores-migration \
             --id backend.projectag-authority-lifecycle
       - name: Corpse linger driver assertions
         if: ${{ matrix.leg == 'harnesses' }}
@@ -899,7 +930,9 @@ jobs:
             xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri vulkan-tools \
             postgresql postgresql-contrib
           sudo systemctl stop postgresql || true
-          echo "/usr/lib/postgresql/$(ls /usr/lib/postgresql | sort -V | tail -1)/bin" >> "$GITHUB_PATH"
+          pg_bin="$(printf '%s\n' /usr/lib/postgresql/[0-9]*/bin | sort -V | tail -1)"
+          test -x "$pg_bin/pg_ctl"
+          echo "$pg_bin" >> "$GITHUB_PATH"
           # winit/xkbcommon-dl dlopens libxkbcommon-x11.so.0 when the harness
           # sidecar starts. libxkbcommon-dev does not install that runtime
           # (AGS-48 / nightly 34945876232).
