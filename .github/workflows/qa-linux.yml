@@ -1013,22 +1013,18 @@ jobs:
         if: ${{ matrix.shard == 2 }}
         timeout-minutes: 45
         run: |
-          cargo agx check --id game.registry --id game.generated > "$RUNNER_TEMP/game-scaffold.log" 2>&1
+          status=0
+          cargo agx check --id game.registry --id game.generated > /dev/null 2>&1 || status=$?
+          echo "Registry checks exited with status $status."
+          exit "$status"
       - name: Game privacy and live Knurwy relay
         if: ${{ matrix.shard == 4 }}
         timeout-minutes: 45
         run: |
-          cargo agx check --id game.private-gateway > "$RUNNER_TEMP/game-private-gateway.log" 2>&1
-      - name: Registry game check evidence
-        if: ${{ always() && (matrix.shard == 2 || matrix.shard == 4) }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: registry-game-checks-${{ matrix.shard }}
-          path: |
-            ${{ runner.temp }}/game-scaffold.log
-            ${{ runner.temp }}/game-private-gateway.log
-          if-no-files-found: warn
-          retention-days: 14
+          status=0
+          cargo agx check --id game.private-gateway > /dev/null 2>&1 || status=$?
+          echo "Registry checks exited with status $status."
+          exit "$status"
       - name: Hosted map through real Caddy
         if: ${{ matrix.shard == 3 }}
         # cargo test --lib of projectag-client. It does not run either
