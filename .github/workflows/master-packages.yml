@@ -323,6 +323,7 @@ jobs:
       - name: Build and seal the ${{ matrix.kind }} package
         env:
           DXC_ARCHIVE_CACHE_DIR: ${{ runner.temp }}/dxc-archive
+          AGX_CI_SEEDED_WINDOWS_LAYOUT: ${{ matrix.kind == 'windows' && '1' || '0' }}
           AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
           # Only this step sees the native key (not the mingw or NDK installs
           # above); the script writes it for the one command and deletes it.
