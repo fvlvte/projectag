@@ -188,7 +188,7 @@ jobs:
             backend -> target
           prefix-key: qa-linux-static
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
       - name: QA catalogue validation
         run: cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa validate
       - name: Every ready QA scenario has a home
@@ -346,7 +346,7 @@ jobs:
             crates/wykrety -> target
           prefix-key: qa-linux-static-tools
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
       - name: Standalone speech tool checks
         run: |
           python3 -m venv "$RUNNER_TEMP/speech-tests"
@@ -429,7 +429,7 @@ jobs:
           prefix-key: qa-linux-core
           key: ${{ matrix.leg }}
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
       - name: Deterministic world generation parity and portable core
         if: ${{ matrix.leg == 'checks' }}
         run: |
@@ -762,7 +762,7 @@ jobs:
             backend -> target
           prefix-key: qa-linux-backend
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
       - name: Harness tools present
         run: command -v initdb pg_ctl createdb psql
       - name: Shared account and gateway HTTP journeys
@@ -992,7 +992,7 @@ jobs:
             backend -> target
           prefix-key: qa-linux-client
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
       - name: Software Vulkan adapter present
         run: |
           test -n "${VK_ICD_FILENAMES:-}"

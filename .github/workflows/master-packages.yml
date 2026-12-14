@@ -447,7 +447,7 @@ jobs:
           prefix-key: master-packages-v2
           shared-key: package-macos-assemble
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
 
       - name: Download the macos clients part
         uses: actions/download-artifact@v8

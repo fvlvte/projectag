@@ -79,4 +79,4 @@ runs:
         cache-on-failure: true
         # Only master writes caches, and only the job chosen per cache name;
         # every other job restores. A key that already exists is not saved again.
-        save-if: ${{ github.ref == 'refs/heads/master' && inputs.save-cache == 'true' }}
+        save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && inputs.save-cache == 'true' }}

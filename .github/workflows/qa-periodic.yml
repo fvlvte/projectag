@@ -259,7 +259,7 @@ jobs:
           prefix-key: qa-linux-client
           shared-key: client
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
       - name: Software Vulkan adapter present
         run: |
           xvfb-run -a vulkaninfo --summary > "$RUNNER_TEMP/vulkaninfo-summary.txt"
@@ -446,7 +446,7 @@ jobs:
             backend -> target
           prefix-key: qa-periodic-macos
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
       - name: Build isolated hosted fixture services
         env:
           # Boot prepares both bundled maps before binding /readyz. Keep

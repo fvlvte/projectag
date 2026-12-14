@@ -82,7 +82,7 @@ jobs:
           cache-workspace-crates: true
           prefix-key: qa-windows-harness
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
 
       - name: Restore xwin SDK and cargo-xwin
         id: xwin-cache
@@ -135,7 +135,7 @@ jobs:
       - name: Save cargo-xwin CRT
         # Not part of the xwin-msvc key. Only master writes, and an existing
         # key is not uploaded again.
-        if: ${{ github.ref == 'refs/heads/master' && steps.xwin-crt.outputs.cache-hit != 'true' }}
+        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && steps.xwin-crt.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/cargo-xwin
@@ -143,7 +143,7 @@ jobs:
 
       - name: Save Windows QA compile cache
         # A new content key is the only save. Branch runs restore and do not write.
-        if: ${{ github.ref == 'refs/heads/master' && steps.qa-pack-target.outputs.cache-hit != 'true' }}
+        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && steps.qa-pack-target.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: target/qa-pack
@@ -151,7 +151,7 @@ jobs:
 
       - name: Save xwin SDK and cargo-xwin
         # Only master writes caches; other branches restore master's.
-        if: ${{ github.ref == 'refs/heads/master' && steps.xwin-cache.outputs.cache-hit != 'true' }}
+        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && steps.xwin-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: |
