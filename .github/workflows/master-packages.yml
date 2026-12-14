@@ -7,8 +7,8 @@
 # or gate function a local release runs, under the commit-derived version
 # (MAJOR.MINOR as committed, BUILD = first-parent count minus committed
 # FAMILY_BASE) and store counter.
-# The `ios` job builds
-# the iOS device archive unsigned; signing stays on the operator Mac.
+# The mobile matrix produces an unsigned iOS device archive.
+# iOS release signing is disabled until file-backed provisioning is available.
 # Outputs are sealed with AGX_CI_PACKAGE_KEY before upload: this repository is public, so its
 # artifacts are readable by anyone. `cargo agx deploy --from-ci <commit>`
 # downloads, verifies and stages them (every gate shard exactly once), and
@@ -276,10 +276,7 @@ jobs:
 
       - name: Android NDK and cargo-ndk
         if: ${{ matrix.kind == 'android' }}
-        run: |
-          echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
-          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          command -v cargo-ndk >/dev/null || cargo install cargo-ndk --locked
+        run: bash .github/scripts/setup-android-package.sh
 
       - name: DXC archive identity
         if: ${{ matrix.kind == 'windows' }}
@@ -332,9 +329,8 @@ jobs:
           NATIVE_KEY_HEX: ${{ secrets.PROJECTAG_NATIVE_SIGNING_KEY_HEX }}
         run: |
           set -euo pipefail
-          # The ios kind builds with code signing disabled: this job holds no
-          # Apple identity or provisioning. `cargo agx deploy --from-ci
-          # <commit> ios` signs and exports the archive on the operator's Mac.
+          # The iOS job has no Apple identity or provisioning. agx checks
+          # every target's signing settings before archiving.
           if [ "${{ matrix.kind }}" = ios ]; then xcodebuild -version; fi
           if [ "${{ matrix.kind }}" = web ]; then
             # A transient service does not inherit this environment, so it
@@ -360,6 +356,16 @@ jobs:
             bash .github/scripts/with-native-signing-key.sh cargo agx ci build "${{ matrix.kind }}" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
           fi
           ls -l "$RUNNER_TEMP/package"
+
+      - name: Upload encrypted Android module check logs
+        if: ${{ always() && matrix.kind == 'android' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-module-checks-${{ github.sha }}
+          path: ${{ runner.temp }}/package/*.agxlog
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
 
       - name: Upload the sealed package
         uses: actions/upload-artifact@v7
