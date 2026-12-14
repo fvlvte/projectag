@@ -1,5 +1,5 @@
 # Shared setup for master-packages jobs: secret presence checks, git-crypt
-# unlock and a master-only build cache. The calling job installs the pinned
+# unlock and a trusted build cache. The calling job installs the pinned
 # Rust toolchain first. The native request-signing key is not written here:
 # the build step materializes it for its one command
 # (.github/scripts/with-native-signing-key.sh), so later dependency installs
@@ -28,6 +28,10 @@ inputs:
     description: Whether this job writes the cache (one job per cache name)
     required: false
     default: "true"
+outputs:
+  save-paths:
+    description: Stage the host tool before rust-cache saves this new primary key
+    value: ${{ steps.paths.outputs.dir != '' && steps.rust.outcome == 'success' && steps.rust.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && inputs.save-cache == 'true' }}
 runs:
   using: composite
   steps:
@@ -62,7 +66,18 @@ runs:
       env:
         GITCRYPT_KEY_B64: ${{ inputs.gitcrypt-key }}
       run: bash .github/scripts/git-crypt-unlock.sh
+    - name: Select builds using the host tool cache
+      id: paths
+      shell: bash
+      env:
+        CACHE_NAME: ${{ inputs.cache-key }}
+      run: |
+        case "$CACHE_NAME" in
+          package-windows|package-macos|package-web|gates-editor-nosim|gates-editor-sim)
+            echo "dir=$RUNNER_TEMP/agx-host" >> "$GITHUB_OUTPUT" ;;
+        esac
     - uses: Swatinem/rust-cache@v2
+      id: rust
       continue-on-error: true
       with:
         workspaces: |
@@ -77,6 +92,15 @@ runs:
         prefix-key: master-packages-v2
         shared-key: ${{ inputs.cache-key }}
         cache-on-failure: true
-        # Only master writes caches, and only the job chosen per cache name;
-        # every other job restores. A key that already exists is not saved again.
+        # The raw workspace contains private build outputs. Only add sealed
+        # host artifacts, within the same immutable entry and writer policy.
+        cache-workspace-crates: false
+        cache-directories: ${{ steps.paths.outputs.dir }}
         save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && inputs.save-cache == 'true' }}
+    - name: Check host tool inputs against the unlocked checkout
+      if: ${{ steps.paths.outputs.dir != '' }}
+      shell: bash
+      env:
+        CI_PATH_SCOPE: ${{ inputs.cache-key }}
+        AGX_CI_PACKAGE_KEY: ${{ inputs.package-key }}
+      run: node scripts/ci-path-cache.mjs restore

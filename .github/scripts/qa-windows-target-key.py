@@ -8,40 +8,44 @@ mtimes to a fixed old timestamp before the build. That is safe only when
 this key covers those bytes: a cache hit is possible only when the hashed
 inputs are identical.
 
-Registry crates are not part of the key. Cargo does not put their source
-files in the dep-info, so they are fresh or dirty by package id (name,
-version, checksum), not by mtime.
-
-Project crates under crates/ are omitted. Their checkout mtimes stay newer
-than a restored dep-info, so they rebuild. That is the code that changes.
+A fallback key allows differences in path packages only. Before publishing,
+retain registry and reviewed vendor dependencies, never workspace products.
+A restored target is still subject to Cargo's profile and feature checks.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import re
+import shutil
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
-# Manifests of the two cargo invocations `qa pack` runs into target/qa-pack.
-START_MANIFESTS = ("Cargo.toml", "tools/agx/Cargo.toml")
+# Workspaces that `qa pack` builds into target/qa-pack.
+START_MANIFESTS = ("Cargo.toml", "tools/agx/Cargo.toml", "crates/product-start/Cargo.toml")
 
 # Dependency tables that `cargo build` compiles. dev-dependencies are not
 # inputs of the pack build.
 DEP_TABLES = ("dependencies", "build-dependencies")
 
-LOCKFILES = ("Cargo.lock", "tools/agx/Cargo.lock")
+LOCKFILES = ("Cargo.lock", "tools/agx/Cargo.lock", "crates/product-start/Cargo.lock")
 TOOLCHAIN_FILES = ("rust-toolchain.toml",)
 CARGO_CONFIG_DIR = ".cargo"
 
 # Flags and features build-qa-pack actually compiles. On GitHub Actions,
 # qa_local_features drops xworker, then scenario_engine_features(true)
-# appends projectag-editor. The start binary is launcher-ui only.
+# appends projectag-editor. The pack also builds the launcher variants.
 BUILD = """\
 cargo xwin build --locked --release --target x86_64-pc-windows-msvc
 engine --bin engine --features game,local-sim,raytracing,qa-harness,projectag-editor
 agx --manifest-path tools/agx/Cargo.toml --bin agx
-start --bin start --features launcher-ui
+start --bin start --features launcher-ui | launcher-ui,knurwy | knurwy-qa
+start --manifest-path crates/product-start/Cargo.toml --bin start
+setup tests --release --no-default-features -Ctarget-feature=+crt-static
 env CARGO_INCREMENTAL=0 CARGO_BUILD_WARNINGS=deny PROJECTAG_DEFAULT_API=off
 env CFLAGS_CXXFLAGS=-DHAVE_BUILTIN_CTZL -Wno-implicit-function-declaration
 env PROJECTAG_NATIVE_SIGNING_KEY=32-zero-bytes
@@ -113,11 +117,15 @@ def path_dependency_roots(root: Path) -> list[str]:
 def _files(root: Path, rel: str, mutate: tuple[str, bytes] | None) -> list[tuple[str, bytes]]:
     base = root / rel
     found: list[tuple[str, bytes]] = []
+    if base.is_symlink():
+        raise ValueError("unresolved cache input")
     if base.is_file():
         paths = [base]
     else:
         paths = []
         for dirpath, dirnames, filenames in os.walk(base):
+            if any((Path(dirpath) / name).is_symlink() for name in dirnames):
+                raise ValueError("unresolved cache directory")
             dirnames[:] = [name for name in dirnames if name not in {".git", "target"}]
             for name in filenames:
                 if name == ".DS_Store":
@@ -125,7 +133,7 @@ def _files(root: Path, rel: str, mutate: tuple[str, bytes] | None) -> list[tuple
                 paths.append(Path(dirpath) / name)
     for path in paths:
         if path.is_symlink():
-            data = os.readlink(path).encode()
+            raise ValueError("unresolved cache file")
         elif path.is_file():
             data = path.read_bytes()
         else:
@@ -137,7 +145,7 @@ def _files(root: Path, rel: str, mutate: tuple[str, bytes] | None) -> list[tuple
     return found
 
 
-def fingerprint(root: Path, mutate: tuple[str, bytes] | None = None) -> str:
+def fingerprint(root: Path, mutate: tuple[str, bytes] | None = None, *, dependencies=False) -> str:
     digest = hashlib.sha256()
 
     def add(label: str, data: bytes) -> None:
@@ -149,9 +157,20 @@ def fingerprint(root: Path, mutate: tuple[str, bytes] | None = None) -> str:
 
     files: list[tuple[str, bytes]] = []
     files.extend(_files(root, "vendor", mutate))
-    for rel in path_dependency_roots(root):
-        files.extend(_files(root, rel, mutate))
-    for rel in (*LOCKFILES, *TOOLCHAIN_FILES):
+    if dependencies:
+        for rel in LOCKFILES:
+            packages = [p for p in _toml(root / rel)["package"] if "source" in p]
+            add(rel, json.dumps(packages, sort_keys=True).encode())
+        for rel in START_MANIFESTS:
+            manifest = _toml(root / rel)
+            for table in ("profile", "patch", "replace"):
+                add(rel + table, json.dumps(manifest.get(table), sort_keys=True).encode())
+    else:
+        for rel in path_dependency_roots(root):
+            files.extend(_files(root, rel, mutate))
+        for rel in LOCKFILES:
+            files.extend(_files(root, rel, mutate))
+    for rel in TOOLCHAIN_FILES:
         files.extend(_files(root, rel, mutate))
     cargo = root / CARGO_CONFIG_DIR
     if cargo.is_dir():
@@ -164,8 +183,83 @@ def fingerprint(root: Path, mutate: tuple[str, bytes] | None = None) -> str:
     return digest.hexdigest()
 
 
+def _toml(path: Path) -> dict:
+    with path.open("rb") as source:
+        return tomllib.load(source)
+
+
+# Pure Rust patches and wgpu-hal's cfg_aliases generator. Native generators
+# and any new vendor package need explicit review before their outputs qualify.
+VENDOR = {"bevy_anti_alias", "bevy_core_pipeline", "bevy_pbr", "bevy_render", "bevy_solari",
+          "bevy_ui", "bevy_winit", "block", "parley", "wgpu-hal"}
+
+
+def retain_dependencies(root: Path) -> None:
+    registry, local = set(), set()
+    for rel in LOCKFILES:
+        for package in _toml(root / rel)["package"]:
+            if package.get("source", "").startswith("registry+") and package.get("checksum"):
+                registry.add(package["name"])
+            else:
+                local.add(package["name"])
+    allowed = registry - local
+    for name in VENDOR:
+        manifest = root / "vendor" / name / "Cargo.toml"
+        if manifest.is_file() and _toml(manifest)["package"]["name"] == name:
+            allowed.add(name)
+    libs = {prefix + name.replace("-", "_") for name in allowed for prefix in ("", "lib")}
+    profiles = {"release", "x86_64-pc-windows-msvc/release"}
+    profiles |= {"product-start/" + profile for profile in profiles}
+
+    # Start with an empty directory. Move just the dependency leaves, so new
+    # Cargo layouts, top-level executables and generated products fail closed.
+    target = root / "target/qa-pack"
+    clean = root / "target/qa-dependencies"
+    clean.mkdir()
+    for profile in profiles:
+        for kind in ("build", ".fingerprint", "deps"):
+            source = target / profile / kind
+            if not source.is_dir() or source.is_symlink():
+                continue
+            destination = clean / profile / kind
+            destination.mkdir(parents=True)
+            for entry in source.iterdir():
+                if entry.is_symlink():
+                    continue
+                if kind == "deps":
+                    artifact = re.fullmatch(r"([\w-]+)-[0-9a-f]{16}\.(?:d|rlib|rmeta|so|lib)", entry.name)
+                    if not entry.is_file() or not artifact or artifact[1] not in libs:
+                        continue
+                else:
+                    package = re.fullmatch(r"([\w-]+)-[0-9a-f]{16}", entry.name)
+                    if not entry.is_dir() or not package or package[1] not in allowed:
+                        continue
+                entry.rename(destination / entry.name)
+    shutil.rmtree(target)
+    clean.rename(target)
+
+
+def compatibility_key(root: Path) -> str:
+    digest = hashlib.sha256(fingerprint(root, dependencies=True).encode())
+    xwin = shutil.which("cargo-xwin")
+    if not xwin:
+        raise SystemExit("cargo-xwin is required to key QA dependencies")
+    digest.update(Path(xwin).read_bytes())
+    for argv in (["rustc", "-vV"], ["cargo", "-V"]):
+        digest.update(subprocess.check_output(argv))
+    digest.update(os.environ.get("ImageVersion", "").encode())
+    return digest.hexdigest()
+
+
 def main() -> None:
     root = Path(".").resolve()
+    compat = compatibility_key(root)
+    if sys.argv[1:] == ["--trim"]:
+        if compat != os.environ["QA_EXPECTED_COMPAT"]:
+            raise SystemExit("QA dependency inputs changed during the build")
+        retain_dependencies(root)
+        return
+    print(f"compat={compat}")
     print(f"key={fingerprint(root)}")
 
 

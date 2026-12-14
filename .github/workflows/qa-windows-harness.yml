@@ -101,16 +101,18 @@ jobs:
 
       - name: Fingerprint Windows QA target inputs
         id: qa-target-key
+        continue-on-error: true
         run: python3 .github/scripts/qa-windows-target-key.py >> "$GITHUB_OUTPUT"
 
       - name: Restore Windows QA compile cache
         id: qa-pack-target
+        if: ${{ steps.qa-target-key.outcome == 'success' }}
         uses: actions/cache/restore@v6
         with:
           path: target/qa-pack
-          # Exact key only. A prefix restore plus pinned vendor mtimes would
-          # keep a pack whose vendored bytes had changed.
-          key: qa-windows-qa-pack-v2-${{ runner.os }}-${{ steps.qa-target-key.outputs.key }}
+          # The only fallback keeps the complete vendor and dependency digest.
+          key: qa-windows-qa-pack-v3-${{ runner.os }}-${{ steps.qa-target-key.outputs.compat }}-${{ steps.qa-target-key.outputs.key }}
+          restore-keys: qa-windows-qa-pack-v3-${{ runner.os }}-${{ steps.qa-target-key.outputs.compat }}-
 
       - name: Restore cargo-xwin CRT
         id: xwin-crt
@@ -120,6 +122,7 @@ jobs:
           key: cargo-xwin-crt-v1-${{ runner.os }}
 
       - name: Pin vendored path crate mtimes
+        if: ${{ steps.qa-target-key.outcome == 'success' }}
         # Cargo treats a path source newer than its dep-info as dirty. A fresh
         # checkout is newer than any restored output. The cache key covers
         # these bytes, so this fixed mtime cannot hide a content change.
@@ -133,24 +136,15 @@ jobs:
             --target x86_64-pc-windows-msvc
 
       - name: Save cargo-xwin CRT
-        # Not part of the xwin-msvc key. Only master writes, and an existing
-        # key is not uploaded again.
+        # Only master and train/desktop/staging write this separate CRT cache on a miss.
         if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && steps.xwin-crt.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/cargo-xwin
           key: cargo-xwin-crt-v1-${{ runner.os }}
 
-      - name: Save Windows QA compile cache
-        # A new content key is the only save. Branch runs restore and do not write.
-        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && steps.qa-pack-target.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v6
-        with:
-          path: target/qa-pack
-          key: qa-windows-qa-pack-v2-${{ runner.os }}-${{ steps.qa-target-key.outputs.key }}
-
       - name: Save xwin SDK and cargo-xwin
-        # Only master writes caches; other branches restore master's.
+        # Only master and train/desktop/staging write caches. Other branches restore from master.
         if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && steps.xwin-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
@@ -202,6 +196,24 @@ jobs:
           shutil.copy2(executables[0], root / "projectag-qa-windows" / f"setup-{variant}-tests.exe")
           PYTEST
           done
+
+      - name: Retain only Windows QA dependencies
+        id: qa-trim
+        continue-on-error: true
+        # After the setup tests have used the same target. A compatible entry
+        # already holds the dependencies, so a path-only change needs no save.
+        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && steps.qa-pack-target.outcome == 'success' && steps.qa-pack-target.outputs.cache-matched-key == '' }}
+        env:
+          QA_EXPECTED_COMPAT: ${{ steps.qa-target-key.outputs.compat }}
+        run: python3 .github/scripts/qa-windows-target-key.py --trim
+
+      - name: Save Windows QA compile cache
+        # Only master and train/desktop/staging write this dependency cache.
+        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && steps.qa-pack-target.outputs.cache-hit != 'true' && steps.qa-trim.outcome == 'success' }}
+        uses: actions/cache/save@v6
+        with:
+          path: target/qa-pack
+          key: qa-windows-qa-pack-v3-${{ runner.os }}-${{ steps.qa-target-key.outputs.compat }}-${{ steps.qa-target-key.outputs.key }}
 
       - name: Zip private QA pack
         run: |

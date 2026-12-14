@@ -112,6 +112,7 @@ jobs:
           targets: ${{ matrix.shard == 'light' && 'wasm32-unknown-unknown' || '' }}
 
       - uses: ./.github/actions/agx-package-setup
+        id: setup
         with:
           gitcrypt-key: ${{ secrets.GITCRYPT_KEY_B64 }}
           native-key-hex: ${{ secrets.PROJECTAG_NATIVE_SIGNING_KEY_HEX }}
@@ -132,6 +133,14 @@ jobs:
           # The client test gates open windows under a virtual display.
           bash .github/scripts/with-native-signing-key.sh xvfb-run -a cargo agx ci build gates --shard "${{ matrix.shard }}" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
           ls -l "$RUNNER_TEMP/package"
+
+      - &stage-host-tool
+        name: Seal the host tool cache
+        if: ${{ steps.setup.outputs.save-paths == 'true' }}
+        continue-on-error: true
+        env:
+          AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
+        run: node scripts/ci-path-cache.mjs save
 
       - name: Upload the sealed gate shard
         uses: actions/upload-artifact@v7
@@ -179,6 +188,7 @@ jobs:
           toolchain: "1.99.1"
 
       - uses: ./.github/actions/agx-package-setup
+        id: setup
         with:
           gitcrypt-key: ${{ secrets.GITCRYPT_KEY_B64 }}
           native-key-hex: ${{ secrets.PROJECTAG_NATIVE_SIGNING_KEY_HEX }}
@@ -196,6 +206,8 @@ jobs:
           set -euo pipefail
           bash .github/scripts/with-native-signing-key.sh cargo agx ci build macos --part "${{ matrix.part }}" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
           ls -l "$RUNNER_TEMP/package"
+
+      - *stage-host-tool
 
       - name: Upload the sealed macos part
         uses: actions/upload-artifact@v7
@@ -254,6 +266,7 @@ jobs:
           targets: ${{ matrix.targets }}
 
       - uses: ./.github/actions/agx-package-setup
+        id: setup
         with:
           gitcrypt-key: ${{ secrets.GITCRYPT_KEY_B64 }}
           native-key-hex: ${{ secrets.PROJECTAG_NATIVE_SIGNING_KEY_HEX }}
@@ -357,6 +370,8 @@ jobs:
             bash .github/scripts/with-native-signing-key.sh cargo agx ci build "${{ matrix.kind }}" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
           fi
           ls -l "$RUNNER_TEMP/package"
+
+      - *stage-host-tool
 
       - name: Upload encrypted Android module check logs
         if: ${{ always() && matrix.kind == 'android' }}
