@@ -107,6 +107,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: |
           python3 -B -W error .github/scripts/tests/test_public_guard_repository.py
+          python3 -B -W error scripts/tests/test_windows_launcher_pe.py
           python3 scripts/test_check_docs.py
           python3 scripts/test_check_suppressions.py
           python3 scripts/test_check_qa_homes.py
@@ -560,7 +561,8 @@ jobs:
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests --id knurwy.clippy --id knurwy.start --id knurwy.start-tests \
-            --id lobby-wire.tests --id lobby-wire.clippy --id knurwy.lobby-host --id knurwy.lobby-host-clippy
+            --id lobby-wire.tests --id lobby-wire.clippy --id knurwy.lobby-host --id knurwy.lobby-host-clippy --id py.knurwy-self-update \
+            --id services.ui-core --id services.ui-core-clippy
       - name: Unit tests (shipped feature set)
         if: ${{ matrix.leg == 'shipped' }}
         # Every `#[cfg(test)]` module in the crate, not only `schedule_tests`:

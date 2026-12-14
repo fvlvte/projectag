@@ -177,6 +177,32 @@ jobs:
           shutil.copy2(executables[0], root / "projectag-qa-windows" / "updater-tests.exe")
           PY
 
+      - name: Build Windows setup boundary tests
+        run: |
+          set -euo pipefail
+          for variant in ordinary private; do
+            features=launcher-ui,knurwy
+            [[ "$variant" != private ]] || features=knurwy-qa
+            RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Ctarget-feature=+crt-static" \
+              CARGO_TARGET_DIR="$PWD/target/qa-pack" \
+              cargo xwin test --locked --release --no-default-features --features "$features" \
+                --bin start --no-run --target x86_64-pc-windows-msvc \
+                --message-format=json-render-diagnostics > "$RUNNER_TEMP/setup-$variant-tests.jsonl"
+            VARIANT="$variant" python3 - <<'PYTEST'
+          import json, os, pathlib, shutil
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          variant = os.environ["VARIANT"]
+          messages = [json.loads(line) for line in (root / f"setup-{variant}-tests.jsonl").read_text().splitlines()]
+          executables = [message["executable"] for message in messages
+                         if message.get("reason") == "compiler-artifact"
+                         and message["target"]["name"] == "start"
+                         and message["profile"]["test"] and message.get("executable")]
+          if len(executables) != 1:
+              raise SystemExit(f"expected one {variant} setup test executable, got {executables}")
+          shutil.copy2(executables[0], root / "projectag-qa-windows" / f"setup-{variant}-tests.exe")
+          PYTEST
+          done
+
       - name: Zip private QA pack
         run: |
           (
@@ -204,13 +230,13 @@ jobs:
     steps:
       - name: Download private QA pack
         uses: actions/download-artifact@v8
-        with:
+        with: &download_qa_pack
           name: projectag-qa-windows-pack
           path: ${{ runner.temp }}/qa-download
 
       - name: Expand private QA pack
         shell: pwsh
-        run: |
+        run: &expand_qa_pack |
           $ErrorActionPreference = "Stop"
           $zip = Join-Path $env:RUNNER_TEMP "qa-download\projectag-qa-windows.zip"
           $expanded = Join-Path $env:RUNNER_TEMP "qa-expanded"
@@ -221,7 +247,7 @@ jobs:
 
       - name: Install DirectX Shader Compiler
         shell: pwsh
-        run: |
+        run: &stage_dxc_runtime |
           $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
           # The pack helper verifies the pinned archive and each DLL before staging.
           python (Join-Path $pack "scripts\stage-dxc-runtime.py") $pack
@@ -234,7 +260,7 @@ jobs:
 
       - name: Windows updater process and HTTP integration
         shell: pwsh
-        run: |
+        run: &windows_updater_integration |
           $ErrorActionPreference = "Stop"
           $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
           $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
@@ -242,9 +268,43 @@ jobs:
           python (Join-Path $pack "scripts\test-desktop-updater.py") --launcher (Join-Path $pack "start.exe") --output (Join-Path $results "desktop-updater-runtime.json")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Knurwy self-update success, refusal and interrupted download
+        shell: pwsh
+        run: &knurwy_self_update |
+          $ErrorActionPreference = "Stop"
+          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
+          $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
+          $info = (Get-Item (Join-Path $pack "knurwy-new.exe")).VersionInfo
+          if ($info.ProductName -ne "Knurwy Launcher" -or $info.FileDescription -ne "Knurwy Launcher") { throw "Incorrect Knurwy version resources" }
+          python (Join-Path $pack "scripts\run-knurwy-self-update.py") --pack $pack --output (Join-Path $results "knurwy-self-update.json")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Windows setup marker and private-root boundary tests
+        shell: pwsh
+        run: &windows_setup_boundary_tests |
+          $ErrorActionPreference = "Stop"
+          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
+          $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
+          New-Item -ItemType Directory -Force $results | Out-Null
+          foreach ($variant in @("ordinary", "private")) {
+            $log = Join-Path $results "setup-$variant-tests.log"
+            & (Join-Path $pack "setup-$variant-tests.exe") setup::tests:: --test-threads=1 --nocapture | Tee-Object -FilePath $log
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ((Get-Content -Raw $log) -notmatch 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;') { throw "Setup boundary tests did not execute" }
+          }
+
+      - name: Knurwy native install, repair, removal and installed self-update
+        shell: pwsh
+        run: &knurwy_setup_and_update |
+          $ErrorActionPreference = "Stop"
+          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
+          $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
+          python (Join-Path $pack "scripts\run-knurwy-setup.py") --pack $pack --output (Join-Path $results "knurwy-setup")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Run Windows updater packed-store tests
         shell: pwsh
-        run: |
+        run: &windows_updater_store_tests |
           $ErrorActionPreference = "Stop"
           $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
           $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
@@ -297,28 +357,15 @@ jobs:
     steps:
       - name: Download private QA pack
         uses: actions/download-artifact@v8
-        with:
-          name: projectag-qa-windows-pack
-          path: ${{ runner.temp }}/qa-download
+        with: *download_qa_pack
 
       - name: Expand private QA pack
         shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $zip = Join-Path $env:RUNNER_TEMP "qa-download\projectag-qa-windows.zip"
-          $expanded = Join-Path $env:RUNNER_TEMP "qa-expanded"
-          Expand-Archive -LiteralPath $zip -DestinationPath $expanded -Force
-          if (!(Test-Path -LiteralPath (Join-Path $expanded "projectag-qa-windows\pack.json"))) {
-            throw "invalid QA pack"
-          }
+        run: *expand_qa_pack
 
       - name: Install DirectX Shader Compiler
         shell: pwsh
-        run: |
-          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
-          # The pack helper verifies the pinned archive and each DLL before staging.
-          python (Join-Path $pack "scripts\stage-dxc-runtime.py") $pack
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: *stage_dxc_runtime
 
       - name: Run Windows client harness
         id: qa
@@ -360,28 +407,15 @@ jobs:
     steps:
       - name: Download private QA pack
         uses: actions/download-artifact@v8
-        with:
-          name: projectag-qa-windows-pack
-          path: ${{ runner.temp }}/qa-download
+        with: *download_qa_pack
 
       - name: Expand private QA pack
         shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $zip = Join-Path $env:RUNNER_TEMP "qa-download\projectag-qa-windows.zip"
-          $expanded = Join-Path $env:RUNNER_TEMP "qa-expanded"
-          Expand-Archive -LiteralPath $zip -DestinationPath $expanded -Force
-          if (!(Test-Path -LiteralPath (Join-Path $expanded "projectag-qa-windows\pack.json"))) {
-            throw "invalid QA pack"
-          }
+        run: *expand_qa_pack
 
       - name: Install DirectX Shader Compiler
         shell: pwsh
-        run: |
-          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
-          # The pack helper verifies the pinned archive and each DLL before staging.
-          python (Join-Path $pack "scripts\stage-dxc-runtime.py") $pack
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: *stage_dxc_runtime
 
       - name: DX12 pinned runtime and FXC world-entry regressions
         shell: pwsh
@@ -434,28 +468,15 @@ jobs:
     steps:
       - name: Download private QA pack
         uses: actions/download-artifact@v8
-        with:
-          name: projectag-qa-windows-pack
-          path: ${{ runner.temp }}/qa-download
+        with: *download_qa_pack
 
       - name: Expand private QA pack
         shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $zip = Join-Path $env:RUNNER_TEMP "qa-download\projectag-qa-windows.zip"
-          $expanded = Join-Path $env:RUNNER_TEMP "qa-expanded"
-          Expand-Archive -LiteralPath $zip -DestinationPath $expanded -Force
-          if (!(Test-Path -LiteralPath (Join-Path $expanded "projectag-qa-windows\pack.json"))) {
-            throw "invalid QA pack"
-          }
+        run: *expand_qa_pack
 
       - name: Install DirectX Shader Compiler
         shell: pwsh
-        run: |
-          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
-          # The pack helper verifies the pinned archive and each DLL before staging.
-          python (Join-Path $pack "scripts\stage-dxc-runtime.py") $pack
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: *stage_dxc_runtime
 
       - name: Git Bash on PATH for the toolchain action
         # dtolnay/rust-toolchain runs through `bash`, which this runner doesn't have on PATH.
@@ -474,27 +495,23 @@ jobs:
 
       - name: Windows updater process and HTTP integration
         shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
-          $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
-          New-Item -ItemType Directory -Force -Path $results | Out-Null
-          python (Join-Path $pack "scripts\test-desktop-updater.py") --launcher (Join-Path $pack "start.exe") --output (Join-Path $results "desktop-updater-runtime.json")
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: *windows_updater_integration
+
+      - name: Knurwy self-update success, refusal and interrupted download
+        shell: pwsh
+        run: *knurwy_self_update
+
+      - name: Windows setup marker and private-root boundary tests
+        shell: pwsh
+        run: *windows_setup_boundary_tests
+
+      - name: Knurwy native install, repair, removal and installed self-update
+        shell: pwsh
+        run: *knurwy_setup_and_update
 
       - name: Run Windows updater packed-store tests
         shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $pack = Join-Path $env:RUNNER_TEMP "qa-expanded\projectag-qa-windows"
-          $results = Join-Path $env:RUNNER_TEMP "qa-windows-results"
-          New-Item -ItemType Directory -Force -Path $results | Out-Null
-          & (Join-Path $pack "updater-tests.exe") patch::packed::tests:: --test-threads=1 --nocapture |
-            Tee-Object -FilePath (Join-Path $results "updater-lib-tests.log")
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & (Join-Path $pack "updater-tests.exe") windows_ --test-threads=1 --nocapture |
-            Tee-Object -FilePath (Join-Path $results "updater-layout-tests.log")
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: *windows_updater_store_tests
 
       - name: Run Windows client harness
         id: qa
