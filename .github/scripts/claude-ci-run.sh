@@ -60,33 +60,34 @@ if [ -n "$cache_run" ]; then
   fi
   rm -rf "$R/cache"
 fi
-if [ ! -d vendor/native-ext ] && [ -f scripts/vendor-pack.py ]; then python3 scripts/vendor-pack.py ci-prepare; fi
 # Restore the checked lane tree only for the command. Refuse missing or mixed inputs.
 restore_workflow_tree() {
   if [ -d "$R/branch-github" ]; then
     cd "$GITHUB_WORKSPACE" && rm -rf .github && mv "$R/branch-github" .github || exit 75
   fi
 }
-swap=failed
-if python3 -IBS .claude-ci/bin/github_tree.py "$R/branch-github"; then
-  trap restore_workflow_tree EXIT
-  swap=ok
-fi
-echo ".github for the command: $swap"
-sub="$(jq -r '.sub // ""' .claude-ci/meta.json)"
-cd "$GITHUB_WORKSPACE/$sub" || swap=failed
+trap restore_workflow_tree EXIT
 start=$(date +%s)
-if [ "$swap" != failed ]; then
-  bash "$GITHUB_WORKSPACE/.claude-ci/cmd.sh" > "$R/results/out.log" 2>&1
+if [ "$RUNNER_OS" = Linux ]; then
+  # Linux prepares its own isolated index and runs the hook and command inside it.
+  python3 -IBS .github/scripts/claude-ci-linux.py "$R/branch-github" > "$R/results/out.log" 2>&1
   echo $? > "$R/results/rc"
 else
-  echo "ghci: could not put the clone's .github in place; the command did not run" > "$R/results/out.log"
-  echo 75 > "$R/results/rc"
+  if [ ! -d vendor/native-ext ] && [ -f scripts/vendor-pack.py ]; then python3 scripts/vendor-pack.py ci-prepare; fi
+  sub="$(jq -r '.sub // ""' .claude-ci/meta.json)"
+  if python3 -IBS .claude-ci/bin/github_tree.py "$R/branch-github" && cd "$GITHUB_WORKSPACE/$sub"; then
+    bash "$GITHUB_WORKSPACE/.claude-ci/cmd.sh" > "$R/results/out.log" 2>&1
+    echo $? > "$R/results/rc"
+  else
+    echo "ghci: could not put the clone's .github in place; the command did not run" > "$R/results/out.log"
+    echo 75 > "$R/results/rc"
+  fi
 fi
 echo $(( $(date +%s) - start )) > "$R/results/seconds"
 [ -d "$GITHUB_WORKSPACE/.claude-ci/logs" ] && cp -r "$GITHUB_WORKSPACE/.claude-ci/logs" "$R/results/"
 cd "$GITHUB_WORKSPACE"
-if [ "$swap" = ok ]; then restore_workflow_tree; trap - EXIT; fi
+restore_workflow_tree
+trap - EXIT
 if [ "$save" = true ]; then
   rm -rf "$CARGO_TARGET_DIR/debug/incremental"
   keep=(); for p in "$HOME/.cargo/registry/index" "$HOME/.cargo/registry/cache" "$HOME/.cargo/git" "$CARGO_TARGET_DIR" "$GITHUB_WORKSPACE/backend/target" "$GITHUB_WORKSPACE/tools/agx/target"; do [ -e "$p" ] && keep+=("${p#/}"); done

@@ -86,7 +86,7 @@ jobs:
           cache-targets: true
           prefix-key: windows-standalone
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
 
       - name: Restore xwin SDK and cargo-xwin
         id: xwin-cache
@@ -108,8 +108,8 @@ jobs:
         run: bash scripts/pack-windows-standalone.sh
 
       - name: Save xwin SDK and cargo-xwin
-        # Only master writes caches; other branches restore master's.
-        if: ${{ github.ref == 'refs/heads/master' && steps.xwin-cache.outputs.cache-hit != 'true' }}
+        # Only master and train/desktop/staging write caches. Other branches restore from master.
+        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && steps.xwin-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: |
