@@ -33,6 +33,7 @@ jobs:
       # A rustc warning from a first-party package fails the cross build; fix
       # the cause instead of suppressing the lint.
       CARGO_BUILD_WARNINGS: deny
+      XWIN_ARCH: x86_64
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
       - name: Checkout
@@ -98,13 +99,14 @@ jobs:
           path: |
             ~/.xwin
             ~/.cargo/bin/cargo-xwin
-          key: xwin-msvc-${{ runner.os }}
+          key: xwin-msvc-qa-0.25.0-${{ runner.os }}
 
       - name: Install cargo-xwin
         run: |
           if ! command -v cargo-xwin >/dev/null; then
-            cargo install cargo-xwin --locked
+            cargo install cargo-xwin --locked --version '=0.25.0'
           fi
+          test "$(cargo-xwin --version)" = "cargo-xwin 0.25.0"
 
       - name: Fingerprint Windows QA target inputs
         id: qa-target-key
@@ -136,12 +138,14 @@ jobs:
           export XWIN_INCLUDE_DEBUG_SYMBOLS=true
           export XWIN_CACHE_DIR="$HOME/.cache/cargo-xwin"
           cargo xwin cache xwin
-          for pdb in libcmt.amd64.pdb libvcruntime.amd64.pdb; do
-            symbol=$(find "$XWIN_CACHE_DIR" -iname "$pdb" -print -quit)
-            if [[ ! -f "$symbol" || ! -s "$symbol" ]]; then
-              echo "Missing static CRT symbols for $pdb" >&2
-              exit 1
-            fi
+          crt="$XWIN_CACHE_DIR/xwin/crt/lib/x86_64"
+          for name in libcmt libvcruntime; do
+            for file in "$crt/$name.lib" "$crt/$name.amd64.pdb"; do
+              if [[ ! -f "$file" || ! -s "$file" ]]; then
+                echo "::error::Missing static runtime input $file" >&2
+                exit 1
+              fi
+            done
           done
           {
             echo "XWIN_INCLUDE_DEBUG_SYMBOLS=$XWIN_INCLUDE_DEBUG_SYMBOLS"
@@ -178,7 +182,7 @@ jobs:
           path: |
             ~/.xwin
             ~/.cargo/bin/cargo-xwin
-          key: xwin-msvc-${{ runner.os }}
+          key: xwin-msvc-qa-0.25.0-${{ runner.os }}
 
       - name: Build Windows updater library tests
         run: |
