@@ -64,6 +64,13 @@ jobs:
       - name: Unlock git-crypt
         run: bash .github/scripts/git-crypt-unlock.sh
 
+      - name: Check generated shortcut probe arguments
+        run: |
+          if ! python3 -B -W error scripts/tests/test_knurwy_setup.py > "$RUNNER_TEMP/knurwy-setup-test.log" 2>&1; then
+            echo "::error::Knurwy setup shortcut probe regression failed"
+            exit 1
+          fi
+
       - name: Rust toolchain
         uses: ./.github/actions/rust-toolchain
         with:
