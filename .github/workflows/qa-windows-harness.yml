@@ -119,7 +119,27 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.cache/cargo-xwin
-          key: cargo-xwin-crt-v1-${{ runner.os }}
+          key: cargo-xwin-crt-v1-${{ runner.os }}-symbols
+
+      - name: Prepare static CRT symbols
+        run: |
+          set -euo pipefail
+          # The static launcher links objects that refer to Microsoft's PDBs.
+          # Provision the matching symbols before linking any pack variant.
+          export XWIN_INCLUDE_DEBUG_SYMBOLS=true
+          export XWIN_CACHE_DIR="$HOME/.cache/cargo-xwin"
+          cargo xwin cache xwin
+          for pdb in libcmt.amd64.pdb libvcruntime.amd64.pdb; do
+            symbol=$(find "$XWIN_CACHE_DIR" -iname "$pdb" -print -quit)
+            if [[ ! -f "$symbol" || ! -s "$symbol" ]]; then
+              echo "Missing static CRT symbols for $pdb" >&2
+              exit 1
+            fi
+          done
+          {
+            echo "XWIN_INCLUDE_DEBUG_SYMBOLS=$XWIN_INCLUDE_DEBUG_SYMBOLS"
+            echo "XWIN_CACHE_DIR=$XWIN_CACHE_DIR"
+          } >> "$GITHUB_ENV"
 
       - name: Pin vendored path crate mtimes
         if: ${{ steps.qa-target-key.outcome == 'success' }}
@@ -141,7 +161,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/cargo-xwin
-          key: cargo-xwin-crt-v1-${{ runner.os }}
+          key: cargo-xwin-crt-v1-${{ runner.os }}-symbols
 
       - name: Save xwin SDK and cargo-xwin
         # Only master and train/desktop/staging write caches. Other branches restore from master.
