@@ -43,9 +43,16 @@ BUILD = """\
 cargo xwin build --locked --release --target x86_64-pc-windows-msvc
 engine --bin engine --features game,local-sim,raytracing,qa-harness,projectag-editor
 agx --manifest-path tools/agx/Cargo.toml --bin agx
-start --bin start --features launcher-ui | launcher-ui,knurwy | knurwy-qa
+start --bin start --features launcher-ui
+start --bin start --features launcher-ui,knurwy
+start --bin start --features knurwy-qa
 start --manifest-path crates/product-start/Cargo.toml --bin start
+start rustflags -C target-feature=+crt-static
+old variants env KNURWY_QA_VERSION=0.0.0
 setup tests --release --no-default-features -Ctarget-feature=+crt-static
+cargo-xwin 0.25.0
+env XWIN_ARCH=x86_64
+env XWIN_INCLUDE_DEBUG_SYMBOLS=true
 env CARGO_INCREMENTAL=0 CARGO_BUILD_WARNINGS=deny PROJECTAG_DEFAULT_API=off
 env CFLAGS_CXXFLAGS=-DHAVE_BUILTIN_CTZL -Wno-implicit-function-declaration
 env PROJECTAG_NATIVE_SIGNING_KEY=32-zero-bytes
@@ -168,7 +175,7 @@ def fingerprint(root: Path, mutate: tuple[str, bytes] | None = None, *, dependen
     else:
         for rel in path_dependency_roots(root):
             files.extend(_files(root, rel, mutate))
-        for rel in LOCKFILES:
+        for rel in (*START_MANIFESTS, *LOCKFILES):
             files.extend(_files(root, rel, mutate))
     for rel in TOOLCHAIN_FILES:
         files.extend(_files(root, rel, mutate))
