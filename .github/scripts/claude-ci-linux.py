@@ -22,6 +22,15 @@ def missing(packages):
     return absent
 
 
+APT_CODES = frozenset(("apt-update", "apt-install", "apt-verify"))
+
+
+def failure(stage, error):
+    # Only the fixed apt codes may extend the line; other errors can carry paths.
+    code = str(error) if isinstance(error, RuntimeError) and str(error) in APT_CODES else ""
+    return f"ghci: Linux preflight failed: {stage}" + (f": {code}" if code else "")
+
+
 def mirror(attempt):
     # Keep the image sources intact. Ubuntu's mirror+file transport can
     # rotate mirrors for package downloads without invalidating apt lists.
@@ -156,8 +165,8 @@ def lane(backup):
                         return rc
                 stage = "command startup"
                 return subprocess.run(["bash", cli / "cmd.sh"], cwd=cwd, env=env).returncode
-    except Exception:
-        print(f"ghci: Linux preflight failed: {stage}", flush=True)
+    except Exception as error:
+        print(failure(stage, error), flush=True)
         return 75
 
 
