@@ -331,7 +331,7 @@ jobs:
           New-Item -ItemType Directory -Force $results | Out-Null
           foreach ($variant in @("ordinary", "private")) {
             $log = Join-Path $results "setup-$variant-tests.log"
-            & (Join-Path $pack "setup-$variant-tests.exe") setup::tests:: --test-threads=1 --nocapture | Tee-Object -FilePath $log
+            & (Join-Path $pack "setup-$variant-tests.exe") setup::tests:: setup::ui::tests:: --test-threads=1 --nocapture | Tee-Object -FilePath $log
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if ((Get-Content -Raw $log) -notmatch 'test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;') { throw "Setup boundary tests did not execute" }
           }
