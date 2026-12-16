@@ -103,8 +103,8 @@ jobs:
 
       - name: Install cargo-xwin
         run: |
-          if ! command -v cargo-xwin >/dev/null; then
-            cargo install cargo-xwin --locked --version '=0.25.0'
+          if [ "$(cargo-xwin --version 2>/dev/null)" != "cargo-xwin 0.25.0" ]; then
+            cargo install cargo-xwin --locked --force --version '=0.25.0'
           fi
           test "$(cargo-xwin --version)" = "cargo-xwin 0.25.0"
 
