@@ -29,6 +29,12 @@ wait "$suite_pid" || status=$?
 kill -KILL -- "-$suite_pid" 2>/dev/null || true
 suite_pid=
 
+# uutils timeout up to 0.7 (Ubuntu 26.04) answers 125, "timeout itself failed", when the suite ends at the
+# deadline's INT and --kill-after is set. Its own message tells that apart from a real failure of timeout.
+if [ "$status" -eq 125 ] && grep -q '^timeout: sending signal INT to command' "$TMPDIR/suite.log"; then
+  status=124
+fi
+
 cat "$TMPDIR/suite.log"
 case "$status" in
   0) ;;
