@@ -143,6 +143,7 @@ jobs:
           python3 scripts/test-character-creator-assets.py
           python3 backend/scripts/test-environment-harness.py
           python3 backend/scripts/test_boss_rewards_runner.py
+          python3 backend/scripts/test_maintenance_runner.py
           python3 backend/scripts/test_ownership_runner.py
           python3 backend/scripts/test_playtest_runner.py
           python3 backend/scripts/test_web_receipt_runner.py
