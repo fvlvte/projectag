@@ -1,9 +1,8 @@
 # Shippable build packages for each train commit. The release gates run as
 # parallel shards (`gates`, one job per `cargo agx ci shards` entry) beside
-# the platform packages (`package` and `mobile-package`). macOS is two jobs (`macos-part`): the
-# desktop clients and the play-test helper do not share dist artifacts, so
-# they compile at the same time and `macos-seal` seals the one package deploy
-# downloads. Each build job runs `cargo agx ci build`: the same agx compile
+# platform builds. Desktop trains split macOS and Windows into engine,
+# start and helper. Full trains pair macOS start with helper to leave a runner
+# for iOS. Each build job runs `cargo agx ci build`, the same agx compile
 # or gate function a local release runs, under the commit-derived version
 # (MAJOR.MINOR as committed, BUILD = first-parent count minus committed
 # FAMILY_BASE) and store counter.
@@ -166,14 +165,9 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
-      # Desktop features and gm-playtest-helper do not share dist artifacts.
-      # Both parts restore package-macos; only clients writes it.
+      # Allow three macOS jobs including iOS on full trains.
       matrix:
-        include:
-          - part: clients
-            save: true
-          - part: helper
-            save: false
+        part: ${{ fromJSON(startsWith(github.ref, 'refs/heads/train/desktop/') && '["engine","start","helper"]' || '["engine","start-helper"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -194,7 +188,7 @@ jobs:
           native-key-hex: ${{ secrets.PROJECTAG_NATIVE_SIGNING_KEY_HEX }}
           package-key: ${{ secrets.AGX_CI_PACKAGE_KEY }}
           cache-key: package-macos
-          save-cache: ${{ matrix.save }}
+          save-cache: ${{ matrix.part == 'engine' }}
 
       - name: Build and seal the macos ${{ matrix.part }} part
         env:
@@ -498,13 +492,28 @@ jobs:
           cache-on-failure: true
           save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
 
-      - name: Download the macos clients part
+      - name: Download the macos engine part
         uses: actions/download-artifact@v8
         with:
-          name: agx-macos-clients-${{ github.sha }}
-          path: ${{ runner.temp }}/macos-parts/clients
+          name: agx-macos-engine-${{ github.sha }}
+          path: ${{ runner.temp }}/macos-parts/engine
+
+      - name: Download the macos start part
+        if: ${{ startsWith(github.ref, 'refs/heads/train/desktop/') }}
+        uses: actions/download-artifact@v8
+        with:
+          name: agx-macos-start-${{ github.sha }}
+          path: ${{ runner.temp }}/macos-parts/start
+
+      - name: Download the macos start-helper part
+        if: ${{ !startsWith(github.ref, 'refs/heads/train/desktop/') }}
+        uses: actions/download-artifact@v8
+        with:
+          name: agx-macos-start-helper-${{ github.sha }}
+          path: ${{ runner.temp }}/macos-parts/start-helper
 
       - name: Download the macos helper part
+        if: ${{ startsWith(github.ref, 'refs/heads/train/desktop/') }}
         uses: actions/download-artifact@v8
         with:
           name: agx-macos-helper-${{ github.sha }}
@@ -513,17 +522,7 @@ jobs:
       - name: Assemble the macos package
         env:
           AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
-        run: |
-          set -euo pipefail
-          mapfile -t clients < <(find "$RUNNER_TEMP/macos-parts/clients" -type f -name '*.agxci' | sort)
-          mapfile -t helper < <(find "$RUNNER_TEMP/macos-parts/helper" -type f -name '*.agxci' | sort)
-          if [ "${#clients[@]}" -ne 1 ] || [ "${#helper[@]}" -ne 1 ]; then
-            echo "::error::expected one clients part and one helper part"
-            find "$RUNNER_TEMP/macos-parts" -type f -print
-            exit 1
-          fi
-          cargo agx ci assemble-macos --clients "${clients[0]}" --helper "${helper[0]}" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
-          ls -l "$RUNNER_TEMP/package"
+        run: cargo agx ci assemble macos --parts "$RUNNER_TEMP/macos-parts" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
 
       - name: Upload the sealed macos package
         uses: actions/upload-artifact@v7
