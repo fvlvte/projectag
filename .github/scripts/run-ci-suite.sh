@@ -22,18 +22,16 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 echo "== $name (timeout $deadline) =="
+# Without job control a shell starts background commands with INT ignored. GNU timeout resets that for the
+# suite, uutils timeout (Ubuntu 26.04) does not: the suite would miss the deadline's INT and only be killed.
+set -m
 timeout --verbose --signal=INT --kill-after=15s "$deadline" "$@" > "$TMPDIR/suite.log" 2>&1 &
 suite_pid=$!
+set +m
 status=0
 wait "$suite_pid" || status=$?
 kill -KILL -- "-$suite_pid" 2>/dev/null || true
 suite_pid=
-
-# uutils timeout up to 0.7 (Ubuntu 26.04) answers 125, "timeout itself failed", when the suite ends at the
-# deadline's INT and --kill-after is set. Its own message tells that apart from a real failure of timeout.
-if [ "$status" -eq 125 ] && grep -q '^timeout: sending signal INT to command' "$TMPDIR/suite.log"; then
-  status=124
-fi
 
 cat "$TMPDIR/suite.log"
 case "$status" in
