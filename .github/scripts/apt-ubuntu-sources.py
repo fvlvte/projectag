@@ -76,7 +76,7 @@ def refresh_sources(apt):
             print(f"notice: retaining Ubuntu entries in {path.name} before retry")
             staged = path.with_name(path.name + ".ubuntu-only")
             try:
-                staged.write_text(kept, encoding="utf-8", newline="\n")
+                staged.write_bytes(kept.encode())
                 shutil.copymode(path, staged)
                 staged.replace(path)
             finally:

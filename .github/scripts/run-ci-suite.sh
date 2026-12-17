@@ -39,7 +39,6 @@ case "$status" in
 esac
 if [ "$status" -ne 0 ]; then
   # Nextest reports an individual test timeout as a suite failure.
-  find "$TMPDIR" -regextype posix-extended -type f \
-    -regex '.*/logs/server/projectag-shard\.jsonl(\.[0-9]+)?' -print -exec cat -- {} +
+  find "$TMPDIR" -type f -path '*/logs/server/projectag-shard.jsonl*' -print -exec cat -- {} +
 fi
 exit "$status"

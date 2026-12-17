@@ -2,6 +2,14 @@
 # Start cleanup alongside dependency setup and wait for both in this shell.
 set -euo pipefail
 
+# Callers pass the setup as a script on stdin. Read it whole first: apt and
+# debconf also read stdin and would swallow the lines that follow them.
+if [ "${*: -1}" = pipefail ] && [ "$1" = bash ]; then
+  setup=$(cat)
+  set -- "$@" -c "$setup"
+  exec < /dev/null
+fi
+
 if [ "${CI_SKIP_DISK_CLEANUP:-false}" = true ]; then
   exec "$@"
 fi
