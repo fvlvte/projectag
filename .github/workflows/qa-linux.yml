@@ -134,11 +134,8 @@ jobs:
           python3 scripts/test_count_loc.py
           python3 scripts/test_check_bloat.py
           python3 scripts/test_repo_trackers.py
-          python3 scripts/test_paperclip_insights.py
           python3 scripts/test_paperclip_redact.py
           python3 scripts/test_ci_hosted_admission_guards.py
-          python3 scripts/test_paperclip_human_qa.py
-          python3 scripts/test_paperclip_issue.py
           python3 scripts/test_harmony_worker.py
           python3 scripts/test_harmony_publish.py
           python3 tests/test_harmony_examples.py

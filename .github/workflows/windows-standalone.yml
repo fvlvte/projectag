@@ -1,4 +1,4 @@
-# Windows API-off local-sim sandbox zip for QA / Paperclip.
+# Windows API-off local-sim sandbox zip for QA.
 # This is not scripts/deploy.sh windows (no patcher, no dist profile, no production API).
 # `.github/**` is git-crypt-exempt so GitHub can read this file.
 name: windows-standalone
@@ -104,7 +104,6 @@ jobs:
           fi
 
       - name: Pack Windows standalone sandbox
-        id: pack
         run: bash scripts/pack-windows-standalone.sh
 
       - name: Save xwin SDK and cargo-xwin
@@ -128,7 +127,6 @@ jobs:
         run: |
           SHORT="${GITHUB_SHA:0:12}"
           cp dist/engine-windows-standalone.zip "dist/engine-windows-standalone-${SHORT}.zip"
-          echo "short=${SHORT}" >> "$GITHUB_OUTPUT"
           echo "zip=dist/engine-windows-standalone-${SHORT}.zip" >> "$GITHUB_OUTPUT"
           ls -lh dist/engine-windows-standalone.zip "dist/engine-windows-standalone-${SHORT}.zip"
 
@@ -156,34 +154,6 @@ jobs:
         run: |
           bash .github/scripts/publish-r2-windows-zip.sh "${{ steps.zip.outputs.zip }}"
           grep -q '^url=.' "$GITHUB_OUTPUT" || { echo 'R2 publication is required'; exit 1; }
-
-      - name: Upload Clippy artifact
-        id: clippy
-        if: ${{ !cancelled() && steps.public.outcome == 'success' && steps.public.outputs.url != '' }}
-        env:
-          PAPERCLIP_API_URL: ${{ secrets.PAPERCLIP_API_URL }}
-          PAPERCLIP_API_KEY: ${{ secrets.PAPERCLIP_API_KEY }}
-          PAPERCLIP_COMPANY_ID: ${{ secrets.PAPERCLIP_COMPANY_ID }}
-          PAPERCLIP_FALLBACK_ISSUE_ID: ${{ secrets.PAPERCLIP_WINDOWS_ISSUE_ID }}
-          PAPERCLIP_ARTIFACT_TITLE: Windows standalone ${{ steps.zip.outputs.short }}
-          PAPERCLIP_DOWNLOAD_URL: ${{ steps.public.outputs.url }}
-        run: |
-          if [ -n "$PAPERCLIP_API_KEY" ]; then
-            bash .github/scripts/upload-paperclip-artifact.sh "${{ steps.zip.outputs.zip }}"
-          fi
-
-      - name: Notify Clippy of build failure
-        if: failure() && steps.pack.outcome == 'failure'
-        continue-on-error: true
-        env:
-          PAPERCLIP_API_URL: ${{ secrets.PAPERCLIP_API_URL }}
-          PAPERCLIP_API_KEY: ${{ secrets.PAPERCLIP_API_KEY }}
-          PAPERCLIP_COMPANY_ID: ${{ secrets.PAPERCLIP_COMPANY_ID }}
-          PAPERCLIP_FALLBACK_ISSUE_ID: ${{ secrets.PAPERCLIP_WINDOWS_ISSUE_ID }}
-        run: |
-          if [ -n "$PAPERCLIP_API_KEY" ]; then
-            bash .github/scripts/upload-paperclip-artifact.sh --notify-failure
-          fi
 
       - name: Job summary
         if: ${{ !cancelled() && steps.public.outcome == 'success' && steps.public.outputs.url != '' }}

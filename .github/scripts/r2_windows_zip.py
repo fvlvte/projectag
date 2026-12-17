@@ -53,7 +53,7 @@ STANDALONE_MAX_BYTES = 2_000_000_000
 # longer evict the only zip of a quieter one. Two per branch keeps the zip a
 # tester may still be downloading when the next push lands.
 STANDALONE_KEEP_PER_BRANCH = 2
-# Spare a per-commit zip an agent just posted to a Paperclip issue, including
+# Retain recently published per-commit QA zips, including
 # zips that predate the branch stamp. The byte cap is a backstop and wins over
 # this floor, the per-branch count and the live-head rule; raise
 # STANDALONE_MAX_BYTES deliberately (and inside the account budget
