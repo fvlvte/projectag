@@ -23,8 +23,9 @@ LEGACY_PATTERN = LEGACY_OWNER + r"(/|\\/|%2f)" + LEGACY_REPO
 
 
 def legacy_references(root):
+    # A CI carrier branch holds encrypted copies of .github files in .claude-ci under other names.
     result = subprocess.run(
-        ["git", "grep", "-IilzE", LEGACY_PATTERN, "--"],
+        ["git", "grep", "-IilzE", LEGACY_PATTERN, "--", ".", ":!.claude-ci"],
         cwd=root, capture_output=True, check=False,
     )
     if result.returncode not in (0, 1):
@@ -55,7 +56,12 @@ class RepositoryGuard(unittest.TestCase):
                     urls.write_text(f"https://github.com/{LEGACY_OWNER.upper()}{separator}{LEGACY_REPO}")
                     subprocess.run(["git", "add", urls.name], cwd=root, check=True)
                     self.assertEqual(legacy_references(root), [b"urls.txt"])
+            (root / ".claude-ci").mkdir()
+            urls.rename(root / ".claude-ci/00001")
+            subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+            self.assertEqual(legacy_references(root), [])
             urls.write_text("https://github.com/<owner>/<repo>")
+            subprocess.run(["git", "add", urls.name], cwd=root, check=True)
             self.assertEqual(legacy_references(root), [])
 
 
