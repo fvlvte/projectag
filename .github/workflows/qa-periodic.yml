@@ -222,10 +222,9 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Free disk
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - name: Install build dependencies, xvfb, Mesa and PostgreSQL
         run: |
+          bash .github/scripts/with-ci-disk-cleanup.sh bash -eo pipefail <<'SETUP'
           bash .github/scripts/apt-update.sh
           sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev cmake clang lld llvm nasm \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
@@ -240,6 +239,7 @@ jobs:
           test -f "$ICD"
           echo "VK_ICD_FILENAMES=$ICD" >> "$GITHUB_ENV"
           echo "VK_DRIVER_FILES=$ICD" >> "$GITHUB_ENV"
+          SETUP
       - name: Unlock git-crypt
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }

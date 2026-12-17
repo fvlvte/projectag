@@ -93,16 +93,15 @@ jobs:
           filter: tree:0
           persist-credentials: false
 
-      - name: Free disk
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-
       - name: Linux build dependencies
         run: |
+          bash .github/scripts/with-ci-disk-cleanup.sh bash -eo pipefail <<'SETUP'
           bash .github/scripts/apt-update.sh
           sudo apt-get -o Acquire::Retries=5 install -y pkg-config libssl-dev cmake clang lld llvm nasm binaryen \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
             libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev \
             libvulkan-dev mesa-vulkan-drivers libvulkan1 xvfb xauth
+          SETUP
 
       - uses: ./.github/actions/rust-toolchain
         with:
@@ -233,18 +232,18 @@ jobs:
           filter: tree:0
           persist-credentials: false
 
-      - name: Free disk
-        if: ${{ runner.os == 'Linux' && matrix.kind != 'android' }}
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-
       - name: Linux build dependencies
         if: ${{ runner.os == 'Linux' }}
+        env:
+          CI_SKIP_DISK_CLEANUP: ${{ matrix.kind == 'android' }}
         run: |
+          bash .github/scripts/with-ci-disk-cleanup.sh bash -eo pipefail <<'SETUP'
           bash .github/scripts/apt-update.sh
           sudo apt-get -o Acquire::Retries=5 install -y pkg-config libssl-dev cmake clang lld llvm nasm binaryen \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
             libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev \
             libvulkan-dev mesa-vulkan-drivers libvulkan1 xvfb xauth
+          SETUP
 
       - uses: ./.github/actions/rust-toolchain
         with:
