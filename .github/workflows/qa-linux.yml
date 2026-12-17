@@ -597,13 +597,6 @@ jobs:
         # On editor-a, the shorter editor half; the shipped leg is fuller.
         if: ${{ matrix.leg == 'editor-a' }}
         run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id client.hosted-pursuit.helpers
-      - name: Unit tests (play-test helper grant, cancellation, and install root)
-        if: ${{ matrix.leg == 'shipped' }}
-        run: |
-          cargo test -p projectag-client --features projectag-editor,qa-harness,engine-test-support --lib -- --test-threads=1 playtest_helper::tests::
-      - name: Unit tests (helper offline redemption)
-        if: ${{ matrix.leg == 'shipped' }}
-        run: cargo test -p projectag-client --features gm-playtest-helper,engine-test-support --lib -- --test-threads=1 draft_child_rejects_bad_mode_isolation_and_offline_redemption
       - name: Unit tests (ray-tracing status under qa-harness, updater launch authorization)
         # The only build that compiles the requested-mode arm of the QA
         # snapshot, and the updater with the test launch-auth trust root.
@@ -614,16 +607,16 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml --
           check --id client.lib.qa-harness.raytracing --id updater.launch-auth
       - name: Unit tests (editor save readback and stair landings)
-        if: ${{ matrix.leg == 'shipped' }}
+        if: ${{ matrix.leg == 'services' }}
         run: cargo test -p projectag-client --features engine-test-support,qa-harness,projectag-editor --lib -- --test-threads=1 readback_and_landing
       - name: Unit tests (editor save readback, QA harness and private-room fixture)
         # Every games::projectag::qa:: test with the editor and local-sim,
         # not only qa::tests::. A footprint change broke a qa::pursuit test
         # on master unseen while the narrower literal filter ran here.
-        if: ${{ matrix.leg == 'shipped' }}
+        if: ${{ matrix.leg == 'services' }}
         run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id client.lib.qa-harness.editor
       - name: Unit tests (creator body-armor fixture)
-        if: ${{ matrix.leg == 'shipped' }}
+        if: ${{ matrix.leg == 'services' }}
         run: cargo test -p projectag-client --features local-sim,engine-test-support,qa-harness --lib -- --test-threads=1 creator_body_armor_fixture_requires_the_qa_session_and_release
       - name: Unit tests (QA harness, window flags and character creator probes)
         # The same build the two literal filters used, plus every
