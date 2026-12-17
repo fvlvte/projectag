@@ -207,7 +207,7 @@ jobs:
             --id py.harmony-app-quality --id py.harmony-app-quality-remote --id py.harmony-local-runner \
             --id py.coastal-composition --id py.item-models --id py.build-shores-content \
             --id py.shores-model-outputs --id py.derived-spider --id py.shores-next-static \
-            --id py.qa-hosted-drafts --id py.harness2 --id py.crowd-load \
+            --id py.qa-hosted-drafts --id py.harness2 --id py.conductor --id py.crowd-load \
             --id mobile.startup.security --id backend.delivery-counts --id client.studio-model-drop-bridge \
             --id py.moonlight-web-fetch --id py.asset-tags-migration --id py.qa-hosted-model-import \
             --id py.qa-pickplace --id py.ground-mix --id py.audio-pipeline --id vendor.bevy-render.browser-gl \
