@@ -663,7 +663,7 @@ jobs:
         id: check-qa-harness
         continue-on-error: true
         if: ${{ matrix.leg == 'checks-general' }}
-        run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id client.lib.qa-harness
+        run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id client.lib.qa-harness --id services.credential-trace
       - name: Report core check failures
         if: ${{ !cancelled() && startsWith(matrix.leg, 'checks-') }}
         env:
