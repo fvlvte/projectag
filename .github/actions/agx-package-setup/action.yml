@@ -20,6 +20,10 @@ inputs:
   cache-key:
     description: Build cache name; jobs that build the same thing pass the same name
     required: true
+  cache-variant:
+    description: Distinct target cache for a package part with its own feature set
+    required: false
+    default: ""
   extra-workspaces:
     description: More rust-cache `workspace -> target` lines (one per line)
     required: false
@@ -91,6 +95,7 @@ runs:
         # keep-alive job, compute the same key.
         prefix-key: master-packages-v2
         shared-key: ${{ inputs.cache-key }}
+        key: ${{ inputs.cache-variant }}
         cache-on-failure: true
         # The raw workspace contains private build outputs. Only add sealed
         # host artifacts, within the same immutable entry and writer policy.

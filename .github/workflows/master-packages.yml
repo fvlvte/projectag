@@ -226,10 +226,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - kind: windows
-            os: ubuntu-latest
-            targets: x86_64-pc-windows-gnu
-            workspaces: ""
           - kind: web
             os: ubuntu-latest
             targets: wasm32-unknown-unknown
@@ -273,6 +269,7 @@ jobs:
           package-key: ${{ secrets.AGX_CI_PACKAGE_KEY }}
           cache-key: package-${{ matrix.kind }}
           extra-workspaces: ${{ matrix.workspaces }}
+          cache-variant: ${{ matrix.part }}
 
       - name: mingw-w64 cross toolchain
         if: ${{ matrix.kind == 'windows' }}
@@ -292,13 +289,13 @@ jobs:
         run: bash .github/scripts/setup-android-package.sh
 
       - name: DXC archive identity
-        if: ${{ matrix.kind == 'windows' }}
+        if: ${{ matrix.kind == 'windows' && matrix.part == 'engine' }}
         id: dxc
         run: |
           python3 -c 'import runpy; print("sha256=" + runpy.run_path("scripts/stage-dxc-runtime.py")["DXC_ARCHIVE_SHA256"])' >> "$GITHUB_OUTPUT"
 
       - name: Cache verified DXC archive
-        if: ${{ matrix.kind == 'windows' }}
+        if: ${{ matrix.kind == 'windows' && matrix.part == 'engine' }}
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/dxc-archive
@@ -346,7 +343,11 @@ jobs:
           # The iOS job has no Apple identity or provisioning. agx checks
           # every target's signing settings before archiving.
           if [ "${{ matrix.kind }}" = ios ]; then xcodebuild -version; fi
-          if [ "${{ matrix.kind }}" = web ]; then
+          if [ "${{ matrix.kind }}" = windows ]; then
+            # The checkout target is already pruned by rust-cache. Never cache the private source or symbols.
+            export AGX_RELEASE_TARGET_DIR="$GITHUB_WORKSPACE/target"
+            bash .github/scripts/with-native-signing-key.sh cargo agx ci build windows --part "${{ matrix.part }}" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
+          elif [ "${{ matrix.kind }}" = web ]; then
             # A transient service does not inherit this environment, so it
             # is handed over in a 0600 file that the service deletes before
             # the build starts. Never print that file: it holds the signing
@@ -383,7 +384,18 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+      - name: Upload the sealed part
+        if: ${{ matrix.part != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: agx-${{ matrix.kind }}-${{ matrix.part }}-${{ github.sha }}
+          path: ${{ runner.temp }}/package/*.agxci
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
       - name: Upload the sealed package
+        if: ${{ matrix.part == '' }}
         uses: actions/upload-artifact@v7
         with:
           name: agx-${{ matrix.kind }}-${{ github.sha }}
@@ -391,6 +403,21 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
+
+  windows-part:
+    name: windows ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [engine, start, helper]
+        include:
+          - kind: windows
+            os: ubuntu-latest
+            targets: x86_64-pc-windows-gnu
+            workspaces: ""
+    steps: *package-steps
 
   # Check the ref before expanding the matrix so a desktop train allocates
   # neither a mobile runner nor a mobile toolchain. Other refs build both.
@@ -420,14 +447,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - &seal-checkout
+        uses: actions/checkout@v7
         with:
           # The seal checks HEAD's commit-derived version, so it needs history.
           fetch-depth: 0
           filter: tree:0
           persist-credentials: false
 
-      - name: Require seal secrets
+      - &seal-secrets
+        name: Require seal secrets
         env:
           GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
           AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
@@ -440,28 +469,32 @@ jobs:
             exit 1
           fi
 
-      - name: Install git-crypt
+      - &seal-dependencies
+        name: Install git-crypt
         run: |
           bash .github/scripts/apt-update.sh
           sudo apt-get install -y git-crypt pkg-config libssl-dev
 
-      - uses: ./.github/actions/rust-toolchain
+      - &seal-toolchain
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
 
-      - name: Unlock git-crypt
+      - &seal-unlock
+        name: Unlock git-crypt
         env:
           GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
         run: bash .github/scripts/git-crypt-unlock.sh
 
-      - uses: Swatinem/rust-cache@v2
+      - &seal-cache
+        uses: Swatinem/rust-cache@v2
         continue-on-error: true
         with:
           # agx only. Restoring package-macos would pull the game target this
           # job does not compile.
           workspaces: tools/agx -> target
           prefix-key: master-packages-v2
-          shared-key: package-macos-assemble
+          shared-key: package-${{ github.job }}-assemble
           cache-on-failure: true
           save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
 
@@ -496,6 +529,43 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: agx-macos-${{ github.sha }}
+          path: ${{ runner.temp }}/package/*.agxci
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+  windows-seal:
+    name: windows
+    needs: windows-part
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - *seal-checkout
+      - *seal-secrets
+      - *seal-dependencies
+      - *seal-toolchain
+      - *seal-unlock
+      - *seal-cache
+      - uses: actions/download-artifact@v8
+        with:
+          name: agx-windows-engine-${{ github.sha }}
+          path: ${{ runner.temp }}/parts/engine
+      - uses: actions/download-artifact@v8
+        with:
+          name: agx-windows-start-${{ github.sha }}
+          path: ${{ runner.temp }}/parts/start
+      - uses: actions/download-artifact@v8
+        with:
+          name: agx-windows-helper-${{ github.sha }}
+          path: ${{ runner.temp }}/parts/helper
+      - name: Assemble the windows package
+        env:
+          AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
+        run: cargo agx ci assemble windows --parts "$RUNNER_TEMP/parts" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
+      - name: Upload the sealed windows package
+        uses: actions/upload-artifact@v7
+        with:
+          name: agx-windows-${{ github.sha }}
           path: ${{ runner.temp }}/package/*.agxci
           if-no-files-found: error
           retention-days: 30
