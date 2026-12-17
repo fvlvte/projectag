@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Give one AGX suite its own deadline, process group and temporary logs.
+# Give one CI suite its own deadline, process group and temporary logs.
 set -euo pipefail
 
 name=$1

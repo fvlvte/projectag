@@ -734,10 +734,13 @@ jobs:
         if: ${{ matrix.leg == 'services' }}
         run: |
           status=0
+          python3 -B -W error scripts/tests/test_ci_service_timeout.py || status=1
           for id in \
             backend.projectag-service backend.projectag-shard \
             backend.projectag-service.public-boss-journey backend.projectag-service.network-load \
-            backend.projectag-service.crowd-load backend.api-gateway; do
+            backend.projectag-service.crowd-load backend.api-gateway \
+            backend.projectag-service.authority backend.projectag-service.sync-bench \
+            backend.projectag-service.voice-bench; do
             bash .github/scripts/run-ci-suite.sh "$id" 900 \
               python3 .github/scripts/run-ci-service-nextest.py "$id" || status=1
           done
@@ -752,13 +755,6 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id core.clippy --id core.studio-glb.clippy \
             --id backend.projectag-service.clippy --id backend.projectag-shard.clippy
-      - name: Service authority and benchmark arithmetic tests
-        # Filters the fixture-suite id does not select.
-        if: ${{ matrix.leg == 'services' }}
-        run: |
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
-            --id backend.projectag-service.authority --id backend.projectag-service.sync-bench \
-            --id backend.projectag-service.voice-bench
 
   backend:
     # Three parallel legs: the harnesses, the registered database boundaries

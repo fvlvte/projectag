@@ -32,12 +32,6 @@ if update; then
   exit 0
 fi
 
-# Hosted images ship the Microsoft and Azure CLI feeds in separate files.
-# Leave Ubuntu's sources and signature configuration active on the retry.
-for source in "$etc"/apt/sources.list.d/*.{list,sources}; do
-  if [ -f "$source" ] && grep -Eiq '^[[:space:]]*(deb(-src)?|URIs:)[[:space:]]+.*https?://packages\.microsoft\.com([/:[:space:]]|$)' "$source"; then
-    echo "notice: disabling runner apt source ${source##*/} before retry"
-    sudo mv -- "$source" "$source.disabled"
-  fi
-done
+# Keep the runner's Ubuntu archive entries with their existing signature settings.
+sudo python3 "$(dirname "$0")/apt-ubuntu-sources.py" "$etc/apt"
 update
