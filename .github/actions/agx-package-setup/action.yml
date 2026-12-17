@@ -63,7 +63,7 @@ runs:
           HOMEBREW_NO_AUTO_UPDATE=1 brew install git-crypt
         else
           bash .github/scripts/apt-update.sh
-          sudo apt-get install -y git-crypt
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt
         fi
     - name: Unlock git-crypt
       shell: bash

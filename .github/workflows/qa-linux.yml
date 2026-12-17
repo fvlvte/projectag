@@ -42,7 +42,7 @@ jobs:
       - name: Install tools
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get install -y git-crypt pkg-config libssl-dev nano python3-pil
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev nano python3-pil
       - name: Unlock git-crypt
         id: unlock
         run: |
@@ -293,7 +293,7 @@ jobs:
       - name: Install tools
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get install -y git-crypt
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt
       - name: Unlock git-crypt
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
@@ -323,7 +323,7 @@ jobs:
       - name: Install tools
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get install -y git-crypt pkg-config libssl-dev nano python3-pil
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev nano python3-pil
       - name: Unlock git-crypt
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
@@ -401,7 +401,7 @@ jobs:
       - name: Install build dependencies
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get install -y git-crypt pkg-config libssl-dev cmake clang lld llvm nasm \
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev cmake clang lld llvm nasm \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
             libx11-dev libxi-dev xvfb xauth \
             libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libvulkan-dev mesa-vulkan-drivers libvulkan1
@@ -759,7 +759,7 @@ jobs:
       - name: Install build dependencies and PostgreSQL
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get install -y git-crypt pkg-config libssl-dev cmake clang lld llvm postgresql postgresql-contrib
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev cmake clang lld llvm postgresql postgresql-contrib
           sudo systemctl stop postgresql || true
           pg_bin="$(printf '%s\n' /usr/lib/postgresql/[0-9]*/bin | sort -V | tail -1)"
           test -x "$pg_bin/pg_ctl"
@@ -949,7 +949,7 @@ jobs:
       - name: Install build dependencies, xvfb and Mesa
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get install -y git-crypt pkg-config libssl-dev cmake clang lld llvm nasm \
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev cmake clang lld llvm nasm \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
             libx11-dev libxi-dev \
             libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libvulkan-dev \
@@ -1266,7 +1266,7 @@ jobs:
       - name: Install build dependencies
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get install -y git-crypt pkg-config libssl-dev cmake clang
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev cmake clang
       - name: Unlock git-crypt
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }

@@ -99,7 +99,7 @@ jobs:
       - name: Linux build dependencies
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get install -y pkg-config libssl-dev cmake clang lld llvm nasm binaryen \
+          sudo apt-get -o Acquire::Retries=5 install -y pkg-config libssl-dev cmake clang lld llvm nasm binaryen \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
             libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev \
             libvulkan-dev mesa-vulkan-drivers libvulkan1 xvfb xauth
@@ -241,7 +241,7 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get install -y pkg-config libssl-dev cmake clang lld llvm nasm binaryen \
+          sudo apt-get -o Acquire::Retries=5 install -y pkg-config libssl-dev cmake clang lld llvm nasm binaryen \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
             libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev \
             libvulkan-dev mesa-vulkan-drivers libvulkan1 xvfb xauth
@@ -267,7 +267,7 @@ jobs:
           # The same x86_64-pc-windows-gnu build a local `agx deploy windows`
           # makes (agx resolves mingw when cargo-xwin is absent; do not
           # install it). The native extension needs posix threads.
-          sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
+          sudo apt-get -o Acquire::Retries=5 install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
           sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
           sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
           # A restored cargo cache may carry cargo-xwin from an older run.
@@ -478,7 +478,7 @@ jobs:
         name: Install git-crypt
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get install -y git-crypt pkg-config libssl-dev
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev
 
       - uses: ./.github/actions/rust-toolchain
         with:
