@@ -1012,18 +1012,22 @@ jobs:
           save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
       - name: Software Vulkan adapter present
         run: |
-          test -n "${VK_ICD_FILENAMES:-}"
-          test -f "$VK_ICD_FILENAMES"
+          if [ ! -f "${VK_ICD_FILENAMES:-}" ]; then
+            echo "::error::Lavapipe ICD JSON is missing"
+            exit 1
+          fi
           summary="$RUNNER_TEMP/vulkaninfo-summary.txt"
-          # One retry, because a fresh runner's X server or ICD sometimes fails
-          # once; its output is shown on failure. The adapter check is unchanged.
-          if ! xvfb-run -a vulkaninfo --summary > "$summary"; then
+          # Enumerate the adapter without creating an X11 or Wayland surface.
+          if ! env -u DISPLAY -u WAYLAND_DISPLAY vulkaninfo --summary > "$summary"; then
             cat "$summary"
-            sleep 5
-            xvfb-run -a vulkaninfo --summary > "$summary" || { cat "$summary"; exit 1; }
+            echo "::error::Lavapipe Vulkan loader probe failed"
+            exit 1
           fi
           head -40 "$summary"
-          grep -Ei 'llvmpipe|lavapipe' "$RUNNER_TEMP/vulkaninfo-summary.txt"
+          if ! grep -Ei 'llvmpipe|lavapipe' "$summary"; then
+            echo "::error::Vulkan loaded without a lavapipe adapter"
+            exit 1
+          fi
       - name: QA doctor
         run: cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa doctor --json
       - name: Registry and generated network game
