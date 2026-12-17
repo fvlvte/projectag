@@ -907,22 +907,95 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  client-engines:
+    name: client QA engines (shared and editor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Install build dependencies
+        run: |
+          bash .github/scripts/apt-update.sh
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt gnupg pkg-config libssl-dev cmake clang lld llvm nasm \
+            libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
+            libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libvulkan-dev
+      - name: Unlock git-crypt
+        run: bash .github/scripts/git-crypt-unlock.sh
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@v2
+        continue-on-error: true
+        with:
+          prefix-key: qa-linux-client-engines
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging' }}
+      - name: Build the shared QA engine
+        # Same command and env as prepare_engine for a non-editor scenario,
+        # with the public-Actions feature policy already applied.
+        env:
+          PROJECTAG_DEFAULT_API: "off"
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+          BEVY_ASSET_ROOT: ${{ github.workspace }}
+          CARGO_MANIFEST_DIR: ${{ github.workspace }}
+        run: |
+          cargo build --manifest-path Cargo.toml --release --features game,local-sim,raytracing,qa-harness --bin engine
+      - name: Seal and stage the shared QA engine
+        env:
+          AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
+        run: bash .github/scripts/qa-engine-artifact.sh seal target/release/engine "$RUNNER_TEMP/qa-engine-shared.gpg"
+      - name: Upload the shared QA engine
+        uses: actions/upload-artifact@v7
+        with:
+          name: qa-linux-engine-shared-${{ github.sha }}
+          path: ${{ runner.temp }}/qa-engine-shared.gpg
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+      - name: Build the editor QA engine
+        env:
+          PROJECTAG_DEFAULT_API: "off"
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+          BEVY_ASSET_ROOT: ${{ github.workspace }}
+          CARGO_MANIFEST_DIR: ${{ github.workspace }}
+        run: |
+          cargo build --manifest-path Cargo.toml --release --features game,local-sim,raytracing,qa-harness,projectag-editor --bin engine
+      - name: Seal and stage the editor QA engine
+        env:
+          AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
+        run: bash .github/scripts/qa-engine-artifact.sh seal target/release/engine "$RUNNER_TEMP/qa-engine-editor.gpg"
+      - name: Upload the editor QA engine
+        uses: actions/upload-artifact@v7
+        with:
+          name: qa-linux-engine-editor-${{ github.sha }}
+          path: ${{ runner.temp }}/qa-engine-editor.gpg
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
   client:
     # Software-adapter client harness (xvfb + Mesa lavapipe).
     # Product assertions and fixture failures must fail this job. Semantic
     # image review remains an explicit blocked result until a reviewer has read
     # the captured pixels; the non-strict runner permits that review handoff.
     # Four parallel shards of one job. needs.client.result is success only
-    # when every shard passed. CI disables engine build-identity, so one
-    # `qa run` rebuilt the same release engine before every scenario. Each
-    # shard builds that engine once and passes --no-build. Shard 3 keeps every
-    # hosted-client scenario and prebuilds the opt-level-3 fixture binaries
-    # --no-build would otherwise skip. The Caddy check is a client lib test,
-    # not the release engine, so it runs on shard 3. The fixture PNG suites
-    # build target/debug/engine with --features game, so they run on shard 1.
-    # Shard 4 builds the editor engine after its standard scenarios.
+    # when every shard passed. Shards install the shared release engine from
+    # client-engines and pass --no-build; shard 4 switches to the editor
+    # engine for editor-return. Shard 3 runs the Caddy test and hosted-client
+    # scenarios, including their opt-level-3 fixture binaries. Shard 1 runs
+    # the PNG fixture suites with their separate debug engine.
     # Each shard uploads its evidence for job `evidence` to merge.
     name: client ${{ matrix.shard }}/4 (software adapter, hosted animation + fixtures)
+    needs: client-engines
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -949,7 +1022,7 @@ jobs:
       - name: Install build dependencies, xvfb and Mesa
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev cmake clang lld llvm nasm \
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt gnupg pkg-config libssl-dev cmake clang lld llvm nasm \
             libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 \
             libx11-dev libxi-dev \
             libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libvulkan-dev \
@@ -1048,8 +1121,6 @@ jobs:
           exit "$status"
       - name: Hosted map through real Caddy
         if: ${{ matrix.shard == 3 }}
-        # cargo test --lib of projectag-client. It does not run either
-        # release engine, so it stays off the shard that builds both.
         run: python3 scripts/test-hosted-map-caddy.py
       - name: Build isolated hosted fixture services
         # Keep these available when the scenario runner reuses a client via
@@ -1077,16 +1148,15 @@ jobs:
             cargo build --locked --manifest-path backend/Cargo.toml \
               -p projectag-core --features authority --example qa-combat-arena
           fi
-      - name: Build the shared QA engine
-        # Same command and env as prepare_engine for a non-editor scenario,
-        # with the public-Actions feature policy already applied.
+      - name: Download the shared QA engine
+        uses: actions/download-artifact@v8
+        with:
+          name: qa-linux-engine-shared-${{ github.sha }}
+          path: ${{ runner.temp }}
+      - name: Install the shared QA engine
         env:
-          PROJECTAG_DEFAULT_API: "off"
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-          BEVY_ASSET_ROOT: ${{ github.workspace }}
-          CARGO_MANIFEST_DIR: ${{ github.workspace }}
-        run: |
-          cargo build --manifest-path Cargo.toml --release --features game,local-sim,raytracing,qa-harness --bin engine
+          AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
+        run: bash .github/scripts/qa-engine-artifact.sh install "$RUNNER_TEMP/qa-engine-shared.gpg" target/release/engine
       - name: Client harness scenarios (shard 1)
         # One of the maintained shards; together the shard steps run every
         # scenario once. Durations are the runtimes left after the shared build.
@@ -1136,18 +1206,17 @@ jobs:
             --output "$RUNNER_TEMP/qa-client" \
             windows.creator-female-appearance movement.touch.browser-phone windows.creator-female-armor movement.touch.tablet-hud \
             | tee "$RUNNER_TEMP/qa-client-run.json"
-      - name: Build the editor QA engine
-        # world-content.editor-return needs projectag-editor. That binary
-        # overwrites target/release/engine, so it is built after the standard
-        # scenarios on this shard and is not the binary they just ran.
+      - name: Download the editor QA engine
+        if: ${{ matrix.shard == 4 }}
+        uses: actions/download-artifact@v8
+        with:
+          name: qa-linux-engine-editor-${{ github.sha }}
+          path: ${{ runner.temp }}
+      - name: Install the editor QA engine
         if: ${{ matrix.shard == 4 }}
         env:
-          PROJECTAG_DEFAULT_API: "off"
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-          BEVY_ASSET_ROOT: ${{ github.workspace }}
-          CARGO_MANIFEST_DIR: ${{ github.workspace }}
-        run: |
-          cargo build --manifest-path Cargo.toml --release --features game,local-sim,raytracing,qa-harness,projectag-editor --bin engine
+          AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
+        run: bash .github/scripts/qa-engine-artifact.sh install "$RUNNER_TEMP/qa-engine-editor.gpg" target/release/engine
       - name: Client harness scenarios (shard 4 editor)
         if: ${{ matrix.shard == 4 }}
         run: |
@@ -1336,7 +1405,7 @@ jobs:
 
   master-gate:
     name: master gate
-    needs: [static, static-worldforge, static-tools, core, backend, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
+    needs: [static, static-worldforge, static-tools, core, backend, client-engines, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
