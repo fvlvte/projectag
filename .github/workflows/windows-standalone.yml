@@ -10,8 +10,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: windows-standalone-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # One group per commit: two trains may gate on one branch at the same time.
+  group: windows-standalone-${{ github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read

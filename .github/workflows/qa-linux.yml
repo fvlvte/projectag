@@ -890,7 +890,7 @@ jobs:
   client:
     # Software-adapter client harness (xvfb + Mesa lavapipe).
     # Product assertions and fixture failures must fail this job. Semantic
-    # image review remains an explicit blocked result until QA Vision reviews
+    # image review remains an explicit blocked result until a reviewer has read
     # the captured pixels; the non-strict runner permits that review handoff.
     # Four parallel shards of one job. needs.client.result is success only
     # when every shard passed. CI disables engine build-identity, so one
@@ -1283,7 +1283,7 @@ jobs:
   evidence:
     # The client shards and backend legs upload their evidence under per-leg
     # names. This job merges each family back into the one artifact the report
-    # job, QA Vision and agents download: projectag-qa-linux-evidence holds one
+    # job, image reviewers and agents download: projectag-qa-linux-evidence holds one
     # directory per shard, each with its own qa-report.json, and
     # projectag-qa-backend-evidence keeps the single-job layout because the
     # backend legs write disjoint directories.
