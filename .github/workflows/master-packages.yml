@@ -2,7 +2,7 @@
 # parallel shards (`gates`, one job per `cargo agx ci shards` entry) beside
 # platform builds. Desktop trains split macOS and Windows into engine,
 # start and helper. Full trains pair macOS start with helper to leave a runner
-# for iOS. Each build job runs `cargo agx ci build`, the same agx compile
+# for iOS. WebGL2 and WebGPU build separately. Each build job runs `cargo agx ci build`, the same agx compile
 # or gate function a local release runs, under the commit-derived version
 # (MAJOR.MINOR as committed, BUILD = first-parent count minus committed
 # FAMILY_BASE) and store counter.
@@ -220,10 +220,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - kind: web
-            os: ubuntu-latest
-            targets: wasm32-unknown-unknown
-            workspaces: ""
           - kind: backend
             os: ubuntu-latest
             targets: ""
@@ -359,7 +355,7 @@ jobs:
               -p MemoryHigh=12G -p MemorySwapMax=infinity \
               --uid="$(id -u)" --gid="$(id -g)" \
               --working-directory="$GITHUB_WORKSPACE" -- \
-              /bin/bash -c 'set -euo pipefail; source "$1"; rm -f "$1"; exec bash .github/scripts/with-native-signing-key.sh cargo agx ci build web --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"' \
+              /bin/bash -c 'set -euo pipefail; source "$1"; rm -f "$1"; exec bash .github/scripts/with-native-signing-key.sh cargo agx ci build web --part "${{ matrix.part }}" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"' \
               bash "$envfile"
           else
             bash .github/scripts/with-native-signing-key.sh cargo agx ci build "${{ matrix.kind }}" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
@@ -410,6 +406,21 @@ jobs:
           - kind: windows
             os: ubuntu-latest
             targets: x86_64-pc-windows-gnu
+            workspaces: ""
+    steps: *package-steps
+
+  web-part:
+    name: web ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [webgl, webgpu]
+        include:
+          - kind: web
+            os: ubuntu-latest
+            targets: wasm32-unknown-unknown
             workspaces: ""
     steps: *package-steps
 
@@ -469,8 +480,7 @@ jobs:
           bash .github/scripts/apt-update.sh
           sudo apt-get install -y git-crypt pkg-config libssl-dev
 
-      - &seal-toolchain
-        uses: ./.github/actions/rust-toolchain
+      - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
 
@@ -542,7 +552,9 @@ jobs:
       - *seal-checkout
       - *seal-secrets
       - *seal-dependencies
-      - *seal-toolchain
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.99.1"
       - *seal-unlock
       - *seal-cache
       - uses: actions/download-artifact@v8
@@ -565,6 +577,41 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: agx-windows-${{ github.sha }}
+          path: ${{ runner.temp }}/package/*.agxci
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+  web-seal:
+    name: web
+    needs: web-part
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - *seal-checkout
+      - *seal-secrets
+      - *seal-dependencies
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.99.1"
+      - *seal-unlock
+      - *seal-cache
+      - uses: actions/download-artifact@v8
+        with:
+          name: agx-web-webgl-${{ github.sha }}
+          path: ${{ runner.temp }}/parts/webgl
+      - uses: actions/download-artifact@v8
+        with:
+          name: agx-web-webgpu-${{ github.sha }}
+          path: ${{ runner.temp }}/parts/webgpu
+      - name: Assemble the web package
+        env:
+          AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
+        run: cargo agx ci assemble web --parts "$RUNNER_TEMP/parts" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
+      - name: Upload the sealed web package
+        uses: actions/upload-artifact@v7
+        with:
+          name: agx-web-${{ github.sha }}
           path: ${{ runner.temp }}/package/*.agxci
           if-no-files-found: error
           retention-days: 30
