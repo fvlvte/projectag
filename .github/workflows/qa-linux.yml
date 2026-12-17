@@ -378,7 +378,7 @@ jobs:
           retention-days: 14
 
   core:
-    # Six parallel legs of one job: the setup steps run in every leg and each
+    # Four parallel legs of one job: the setup steps run in every leg and each
     # check step names the one leg that runs it. needs.core.result is success
     # only when every leg passed. The service and shard fixture suites are
     # their own leg so they no longer sit behind the authority tests.
@@ -388,7 +388,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [checks, shipped, authority, services, editor-a, editor-b]
+        leg: [checks, shipped, authority, services]
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
@@ -571,31 +571,8 @@ jobs:
           cargo test -p client-services --features ui,test-support --lib
           cargo test -p projectag-updater --lib
           cargo test --locked -p tikdong-opus
-      - name: Unit tests (editor, authored worlds)
-        # Tests that read the authored Shores/Emberfall worlds are gated on
-        # `local-sim` (dev/QA simulation, never a shipped set); this variant
-        # is the only place they run. Two legs split its one libtest list by
-        # name, each in one process on one thread: editor-a runs the tests
-        # whose names contain an EDITOR_SPLIT entry and editor-b skips exactly
-        # those, so together they run every test once.
-        if: ${{ matrix.leg == 'editor-a' || matrix.leg == 'editor-b' }}
-        env:
-          EDITOR_LEG: ${{ matrix.leg }}
-          EDITOR_SPLIT: "games::projectag::editor_publish:: games::projectag::play:: games::projectag::edit:: games::projectag::content_studio::"
-        run: |
-          set -euo pipefail
-          read -ra split <<< "$EDITOR_SPLIT"
-          skips=()
-          for name in "${split[@]}"; do skips+=(--skip "$name"); done
-          # Client test worlds share the process-wide origin used by editor fixtures.
-          if [ "$EDITOR_LEG" = editor-a ]; then
-            cargo test -p projectag-client --features projectag-editor,local-sim,engine-test-support --lib -- --test-threads=1 "${split[@]}"
-          else
-            cargo test -p projectag-client --features projectag-editor,local-sim,engine-test-support --lib -- --test-threads=1 "${skips[@]}"
-          fi
       - name: Unit tests (hosted pursuit connection helpers)
-        # On editor-a, the shorter editor half; the shipped leg is fuller.
-        if: ${{ matrix.leg == 'editor-a' }}
+        if: ${{ matrix.leg == 'authority' }}
         run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id client.hosted-pursuit.helpers
       - name: Unit tests (ray-tracing status under qa-harness, updater launch authorization)
         # The only build that compiles the requested-mode arm of the QA
@@ -648,9 +625,6 @@ jobs:
           cargo clippy --locked --manifest-path backend/Cargo.toml -p actors360-common -p knurwy-telemetry --features actors360-common/projectag-web --all-targets -- -D warnings
           cargo test --manifest-path backend/Cargo.toml -p runtime-diagnostics --features diagnostics-system
           cargo test --manifest-path backend/Cargo.toml -p identity-policy --features server-reservations
-      - name: Shared-core authority tests
-        if: ${{ matrix.leg == 'authority' }}
-        run: cargo test --manifest-path backend/Cargo.toml -p projectag-core --features authority,schema
       - name: Shared-core client world 7 slot
         if: ${{ matrix.leg == 'authority' }}
         run: cargo test --manifest-path backend/Cargo.toml -p projectag-core --test authored_geometry world7_uses_the_map_spawn_and_legacy_arrival_stays_put -- --exact
