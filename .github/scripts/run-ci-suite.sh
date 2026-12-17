@@ -34,8 +34,12 @@ case "$status" in
   0) ;;
   124|137)
     echo "::error::$name timed out or was killed (deadline $deadline, exit $status)"
-    find "$TMPDIR" -type f -iname '*shard*.log*' -print -exec cat -- {} \;
     ;;
   *) echo "::error::$name failed (exit $status)" ;;
 esac
+if [ "$status" -ne 0 ]; then
+  # Nextest reports an individual test timeout as a suite failure.
+  find "$TMPDIR" -regextype posix-extended -type f \
+    -regex '.*/logs/server/projectag-shard\.jsonl(\.[0-9]+)?' -print -exec cat -- {} +
+fi
 exit "$status"

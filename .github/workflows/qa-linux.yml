@@ -107,6 +107,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: |
           python3 -B -W error .github/scripts/tests/test_public_guard_repository.py
+          python3 -B -W error scripts/tests/test_ci_service_nextest.py
           python3 -B -W error scripts/tests/test_windows_launcher_pe.py
           python3 scripts/test_check_docs.py
           python3 scripts/test_check_suppressions.py
@@ -432,8 +433,10 @@ jobs:
         continue-on-error: true
         if: ${{ matrix.leg == 'checks-mystery' }}
         run: |
-          cargo agx check --id worldforge.tests --id worldforge.no-std --id worldforge.wasm --id worldforge.clippy --id worldforge.json-isolation --id worldforge.fingerprint
-          cargo agx check --id worldforge.narrow-noise --id worldforge.narrow-noise-clippy --id worldforge.narrow-noise-wasm
+          status=0
+          cargo agx check --id worldforge.tests --id worldforge.no-std --id worldforge.wasm --id worldforge.clippy --id worldforge.json-isolation --id worldforge.fingerprint || status=1
+          cargo agx check --id worldforge.narrow-noise --id worldforge.narrow-noise-clippy --id worldforge.narrow-noise-wasm || status=1
+          exit "$status"
       - name: Vendored block compiler compatibility (compile only)
         id: check-vendor-block
         continue-on-error: true
@@ -445,8 +448,10 @@ jobs:
         continue-on-error: true
         if: ${{ matrix.leg == 'checks-general' }}
         run: |
-          cargo test --locked -p bevy_ui --lib widget::text::tests::
-          cargo test --locked -p bevy_ui --lib layout::ui_surface::text_buffer_tests::
+          status=0
+          cargo test --locked -p bevy_ui --lib widget::text::tests:: || status=1
+          cargo test --locked -p bevy_ui --lib layout::ui_surface::text_buffer_tests:: || status=1
+          exit "$status"
       - name: Vendored winit retired window regressions
         id: check-vendor-winit
         continue-on-error: true
@@ -463,10 +468,12 @@ jobs:
         continue-on-error: true
         if: ${{ matrix.leg == 'checks-general' }}
         run: |
-          cargo check -p projectag-client --bin projectag
-          cargo check -p client-services --no-default-features
-          cargo check -p tikdong --features gm-playtest-helper --bin playtest-helper
-          cargo check -p projectag-client --features gm-playtest-helper --bin playtest-helper
+          status=0
+          cargo check -p projectag-client --bin projectag || status=1
+          cargo check -p client-services --no-default-features || status=1
+          cargo check -p tikdong --features gm-playtest-helper --bin playtest-helper || status=1
+          cargo check -p projectag-client --features gm-playtest-helper --bin playtest-helper || status=1
+          exit "$status"
       - name: cargo check (wasm32 web client)
         id: check-wasm-client
         continue-on-error: true
@@ -476,8 +483,10 @@ jobs:
         # about it. `.cargo/config.toml` carries the getrandom cfg.
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo check --target wasm32-unknown-unknown --features game,web-webgl2 --bin engine
-          cargo check -p projectag-client --target wasm32-unknown-unknown --features web-webgl2 --bin projectag
+          status=0
+          cargo check --target wasm32-unknown-unknown --features game,web-webgl2 --bin engine || status=1
+          cargo check -p projectag-client --target wasm32-unknown-unknown --features web-webgl2 --bin projectag || status=1
+          exit "$status"
       - name: Protected browser fetch test compiles for wasm32
         id: check-protected-fetch
         continue-on-error: true
@@ -522,9 +531,11 @@ jobs:
         env:
           CARGO_TARGET_DIR: target
         run: |
-          cargo test --locked --manifest-path crates/harmony-game-rules/Cargo.toml
-          cargo test --locked --manifest-path examples/harmony-games/Cargo.toml --no-default-features --lib
-          cargo test --locked --manifest-path examples/harmony-games/Cargo.toml --bin harmony-games
+          status=0
+          cargo test --locked --manifest-path crates/harmony-game-rules/Cargo.toml || status=1
+          cargo test --locked --manifest-path examples/harmony-games/Cargo.toml --no-default-features --lib || status=1
+          cargo test --locked --manifest-path examples/harmony-games/Cargo.toml --bin harmony-games || status=1
+          exit "$status"
       - name: Skirmish mode rules, wire, bots, match host and server (standalone, no engine)
         id: check-skirmish-rules
         continue-on-error: true
@@ -533,10 +544,12 @@ jobs:
           CARGO_TARGET_DIR: target
         run: |
           set -euo pipefail
+          status=0
           for crate in rules proto bots match service; do
-            cargo test --locked --manifest-path "crates/skirmish-$crate/Cargo.toml"
-            cargo clippy --locked --no-deps --all-targets --manifest-path "crates/skirmish-$crate/Cargo.toml" -- -D warnings
+            cargo test --locked --manifest-path "crates/skirmish-$crate/Cargo.toml" || status=1
+            cargo clippy --locked --no-deps --all-targets --manifest-path "crates/skirmish-$crate/Cargo.toml" -- -D warnings || status=1
           done
+          exit "$status"
       - name: Skirmish server performance gate (release host, 1/64/256 bot matches)
         # docs/operations/skirmish-performance.md: tick cost and bytes per player
         # against scripts/skirmish-performance-budgets.json; about two minutes.
@@ -554,8 +567,10 @@ jobs:
           CARGO_TARGET_DIR: target
         run: |
           set -euo pipefail
-          cargo test --locked --manifest-path crates/skirmish-client/Cargo.toml
-          cargo clippy --locked --no-deps --all-targets --manifest-path crates/skirmish-client/Cargo.toml -- -D warnings
+          status=0
+          cargo test --locked --manifest-path crates/skirmish-client/Cargo.toml || status=1
+          cargo clippy --locked --no-deps --all-targets --manifest-path crates/skirmish-client/Cargo.toml -- -D warnings || status=1
+          exit "$status"
       - name: Mystery compile and tests
         id: check-mystery
         continue-on-error: true
@@ -572,10 +587,12 @@ jobs:
         env:
           CARGO_TARGET_DIR: target
         run: |
-          cargo check --locked --manifest-path examples/moonlight-counter/Cargo.toml --target wasm32-unknown-unknown --features moonlight/web-webgl2 --bin moonlight-counter
-          cargo check --locked --manifest-path examples/moonlight-counter/Cargo.toml --target wasm32-unknown-unknown --features moonlight/web-webgpu --bin moonlight-counter
-          cargo check --locked --manifest-path examples/harmony-games/Cargo.toml --target wasm32-unknown-unknown --features web-webgl2 --bin harmony-games
-          cargo check --locked --manifest-path examples/harmony-games/Cargo.toml --target wasm32-unknown-unknown --features web-webgpu --bin harmony-games
+          status=0
+          cargo check --locked --manifest-path examples/moonlight-counter/Cargo.toml --target wasm32-unknown-unknown --features moonlight/web-webgl2 --bin moonlight-counter || status=1
+          cargo check --locked --manifest-path examples/moonlight-counter/Cargo.toml --target wasm32-unknown-unknown --features moonlight/web-webgpu --bin moonlight-counter || status=1
+          cargo check --locked --manifest-path examples/harmony-games/Cargo.toml --target wasm32-unknown-unknown --features web-webgl2 --bin harmony-games || status=1
+          cargo check --locked --manifest-path examples/harmony-games/Cargo.toml --target wasm32-unknown-unknown --features web-webgpu --bin harmony-games || status=1
+          exit "$status"
       - name: Engine and launcher package boundaries
         id: check-package-boundaries
         continue-on-error: true
@@ -587,11 +604,13 @@ jobs:
         # Android and wasm32 crates.
         run: |
           set -euo pipefail
-          cargo fetch --locked
-          cargo fetch --locked --manifest-path examples/moonlight-counter/Cargo.toml
-          cargo fetch --locked --manifest-path examples/harmony-games/Cargo.toml
-          cargo fetch --locked --manifest-path examples/harmony-starter/Cargo.toml
-          cargo fetch --locked --manifest-path examples/harmony-tiled-starter/Cargo.toml
+          status=0
+          cargo fetch --locked || status=1
+          cargo fetch --locked --manifest-path examples/moonlight-counter/Cargo.toml || status=1
+          cargo fetch --locked --manifest-path examples/harmony-games/Cargo.toml || status=1
+          cargo fetch --locked --manifest-path examples/harmony-starter/Cargo.toml || status=1
+          cargo fetch --locked --manifest-path examples/harmony-tiled-starter/Cargo.toml || status=1
+          test "$status" -eq 0
           cargo test --locked --manifest-path tools/agx/Cargo.toml --features engine-checks --test engine_packages
       - name: Knurwy internal native shell
         id: check-knurwy-shell
@@ -608,10 +627,12 @@ jobs:
         # the filter hid a mail_ui test that panicked on the blank world for
         # the same reason the `qa fixtures` build did (2026-09-16).
         run: |
-          cargo test -p projectag-client --features engine-test-support,raytracing --lib -- --test-threads=1
-          cargo test -p client-services --features ui,test-support --lib
-          cargo test -p projectag-updater --lib
-          cargo test --locked -p tikdong-opus
+          status=0
+          cargo test -p projectag-client --features engine-test-support,raytracing --lib -- --test-threads=1 || status=1
+          cargo test -p client-services --features ui,test-support --lib || status=1
+          cargo test -p projectag-updater --lib || status=1
+          cargo test --locked -p tikdong-opus || status=1
+          exit "$status"
       - name: Unit tests (hosted pursuit connection helpers)
         if: ${{ matrix.leg == 'authority' }}
         run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id client.hosted-pursuit.helpers
@@ -655,24 +676,28 @@ jobs:
         # cannot compile here. backend/Dockerfile builds it from the real
         # sources, and the dependency-closure script still resolves it.
         run: |
-          python3 backend/scripts/check-product-boundaries.py
+          status=0
+          python3 backend/scripts/check-product-boundaries.py || status=1
           cargo check --locked --manifest-path backend/Cargo.toml --no-default-features \
             --features auth-service/projectag,auth-service/harmony,api-gateway/projectag \
-            -p api-gateway -p auth-service -p config-service -p projectag-service -p projectag-shard -p migrator
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.composition.gateway --id backend.composition.auth
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.auth-service.unit
-          cargo test --manifest-path backend/Cargo.toml -p config-service --no-default-features
+            -p api-gateway -p auth-service -p config-service -p projectag-service -p projectag-shard -p migrator || status=1
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.composition.gateway --id backend.composition.auth || status=1
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.auth-service.unit || status=1
+          cargo test --manifest-path backend/Cargo.toml -p config-service --no-default-features || status=1
+          exit "$status"
       - name: Shipped service image leaves hosted admission off
         if: ${{ matrix.leg == 'services' }}
         run: python3 scripts/ci-hosted-admission-guards.py
       - name: Shared backend infrastructure
         if: ${{ matrix.leg == 'services' }}
         run: |
-          cargo test --locked --manifest-path backend/Cargo.toml -p projectag-playtest-package --lib
-          cargo test --manifest-path backend/Cargo.toml -p actors360-common -p knurwy-telemetry --features actors360-common/projectag-web
-          cargo clippy --locked --manifest-path backend/Cargo.toml -p actors360-common -p knurwy-telemetry --features actors360-common/projectag-web --all-targets -- -D warnings
-          cargo test --manifest-path backend/Cargo.toml -p runtime-diagnostics --features diagnostics-system
-          cargo test --manifest-path backend/Cargo.toml -p identity-policy --features server-reservations
+          status=0
+          cargo test --locked --manifest-path backend/Cargo.toml -p projectag-playtest-package --lib || status=1
+          cargo test --manifest-path backend/Cargo.toml -p actors360-common -p knurwy-telemetry --features actors360-common/projectag-web || status=1
+          cargo clippy --locked --manifest-path backend/Cargo.toml -p actors360-common -p knurwy-telemetry --features actors360-common/projectag-web --all-targets -- -D warnings || status=1
+          cargo test --manifest-path backend/Cargo.toml -p runtime-diagnostics --features diagnostics-system || status=1
+          cargo test --manifest-path backend/Cargo.toml -p identity-policy --features server-reservations || status=1
+          exit "$status"
       - name: Shared-core client world 7 slot
         if: ${{ matrix.leg == 'authority' }}
         run: cargo test --manifest-path backend/Cargo.toml -p projectag-core --test authored_geometry world7_uses_the_map_spawn_and_legacy_arrival_stays_put -- --exact
@@ -700,6 +725,11 @@ jobs:
             --id pbr.shadow-range --id pbr.prepass-depth --id pbr.ray-query-shadows --id vendor.wgpu-hal.gles \
             --id asset-store.tests --id asset-store.builder --id asset-store.store --id asset-store.wasm \
             --id asset-store.clippy
+      - name: Install nextest for service fixtures
+        if: ${{ matrix.leg == 'services' }}
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest@0.9.115
       - name: Service and shard fixture suites
         if: ${{ matrix.leg == 'services' }}
         run: |
@@ -709,7 +739,7 @@ jobs:
             backend.projectag-service.public-boss-journey backend.projectag-service.network-load \
             backend.projectag-service.crowd-load backend.api-gateway; do
             bash .github/scripts/run-ci-suite.sh "$id" 900 \
-              cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id "$id" || status=1
+              python3 .github/scripts/run-ci-service-nextest.py "$id" || status=1
           done
           exit "$status"
       - name: Shared-core and service Clippy
@@ -935,7 +965,8 @@ jobs:
         continue-on-error: true
         with:
           prefix-key: qa-linux-client-engines
-          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging' }}
+          cache-on-failure: true
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
       - name: Build the shared QA engine
         # Same command and env as prepare_engine for a non-editor scenario,
         # with the public-Actions feature policy already applied.
@@ -1315,6 +1346,7 @@ jobs:
             . -> target
             tools/agx -> target
           prefix-key: qa-windows-owned-files
+          cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/train/desktop/staging' }}
       - name: Play-test lifecycle and plaintext owner
         shell: bash
