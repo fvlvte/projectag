@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Content key for the Windows QA pack target cache.
 
-Cargo rebuilds a path crate when a source file is newer than that crate's
-dep-info. A fresh checkout makes every file newer, so vendored path crates
-rebuild even when their bytes did not change. The workflow pins vendor/
-mtimes to a fixed old timestamp before the build. That is safe only when
-this key covers those bytes: a cache hit is possible only when the hashed
-inputs are identical.
+Cargo rebuilds a path crate when a source file is newer than its dep-info.
+The workflow pins vendor/ mtimes before building so a fresh checkout can
+reuse vendored dependencies. Every restore prefix includes the same vendor
+bytes, toolchain, Cargo config, profiles, build recipe and runner image.
+The checked cargo-xwin release identifies the cross-build tool; rebuilding
+the same pinned release can change the executable bytes.
 
-A fallback key allows differences in path packages only. Before publishing,
-retain registry and reviewed vendor dependencies, never workspace products.
-A restored target is still subject to Cargo's profile and feature checks.
+The full key includes all three lockfiles. Fallback prefers the same registry
+resolution and can reuse dependencies across registry updates. Cargo's locked
+build selects the current package sources and versions, validates registry
+checksums and checks the unit's dependency, profile and feature fingerprints.
+Only vendor/ gets pinned mtimes. Cache saves retain checksum-backed registry
+and reviewed vendor dependencies; workspace products are rebuilt.
 """
 
 from __future__ import annotations
@@ -166,7 +169,7 @@ def fingerprint(root: Path, mutate: tuple[str, bytes] | None = None, *, dependen
     files.extend(_files(root, "vendor", mutate))
     if dependencies:
         for rel in LOCKFILES:
-            packages = [p for p in _toml(root / rel)["package"] if "source" in p]
+            packages = [p for p in _toml(root / rel)["package"] if "source" in p and not _registry_package(p)]
             add(rel, json.dumps(packages, sort_keys=True).encode())
         for rel in START_MANIFESTS:
             manifest = _toml(root / rel)
@@ -195,6 +198,18 @@ def _toml(path: Path) -> dict:
         return tomllib.load(source)
 
 
+def _registry_package(package: dict) -> bool:
+    return package.get("source", "").startswith("registry+") and bool(package.get("checksum"))
+
+
+def registry_key(root: Path) -> str:
+    packages = {
+        rel: [p for p in _toml(root / rel)["package"] if _registry_package(p)]
+        for rel in LOCKFILES
+    }
+    return hashlib.sha256(json.dumps(packages, sort_keys=True).encode()).hexdigest()
+
+
 # Pure Rust patches and wgpu-hal's cfg_aliases generator. Native generators
 # and any new vendor package need explicit review before their outputs qualify.
 VENDOR = {"bevy_anti_alias", "bevy_core_pipeline", "bevy_pbr", "bevy_render", "bevy_solari",
@@ -205,7 +220,7 @@ def retain_dependencies(root: Path) -> None:
     registry, local = set(), set()
     for rel in LOCKFILES:
         for package in _toml(root / rel)["package"]:
-            if package.get("source", "").startswith("registry+") and package.get("checksum"):
+            if _registry_package(package):
                 registry.add(package["name"])
             else:
                 local.add(package["name"])
@@ -251,8 +266,7 @@ def compatibility_key(root: Path) -> str:
     xwin = shutil.which("cargo-xwin")
     if not xwin:
         raise SystemExit("cargo-xwin is required to key QA dependencies")
-    digest.update(Path(xwin).read_bytes())
-    for argv in (["rustc", "-vV"], ["cargo", "-V"]):
+    for argv in ([xwin, "--version"], ["rustc", "-vV"], ["cargo", "-V"]):
         digest.update(subprocess.check_output(argv))
     digest.update(os.environ.get("ImageVersion", "").encode())
     return digest.hexdigest()
@@ -261,12 +275,14 @@ def compatibility_key(root: Path) -> str:
 def main() -> None:
     root = Path(".").resolve()
     compat = compatibility_key(root)
+    registry = registry_key(root)
     if sys.argv[1:] == ["--trim"]:
-        if compat != os.environ["QA_EXPECTED_COMPAT"]:
+        if compat != os.environ["QA_EXPECTED_COMPAT"] or registry != os.environ["QA_EXPECTED_REGISTRY"]:
             raise SystemExit("QA dependency inputs changed during the build")
         retain_dependencies(root)
         return
     print(f"compat={compat}")
+    print(f"registry={registry}")
     print(f"key={fingerprint(root)}")
 
 

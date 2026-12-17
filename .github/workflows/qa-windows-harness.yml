@@ -100,6 +100,7 @@ jobs:
             ~/.xwin
             ~/.cargo/bin/cargo-xwin
           key: xwin-msvc-qa-0.25.0-${{ runner.os }}
+          restore-keys: xwin-msvc-qa-
 
       - name: Install cargo-xwin
         run: |
@@ -119,9 +120,11 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: target/qa-pack
-          # The only fallback keeps the complete vendor and dependency digest.
-          key: qa-windows-qa-pack-v3-${{ runner.os }}-${{ steps.qa-target-key.outputs.compat }}-${{ steps.qa-target-key.outputs.key }}
-          restore-keys: qa-windows-qa-pack-v3-${{ runner.os }}-${{ steps.qa-target-key.outputs.compat }}-
+          # Both fallbacks keep the vendor and toolchain compatibility digest.
+          key: qa-windows-qa-pack-v4-${{ runner.os }}-${{ steps.qa-target-key.outputs.compat }}-${{ steps.qa-target-key.outputs.registry }}-${{ steps.qa-target-key.outputs.key }}
+          restore-keys: |
+            qa-windows-qa-pack-v4-${{ runner.os }}-${{ steps.qa-target-key.outputs.compat }}-${{ steps.qa-target-key.outputs.registry }}-
+            qa-windows-qa-pack-v4-${{ runner.os }}-${{ steps.qa-target-key.outputs.compat }}-
 
       - name: Restore cargo-xwin CRT
         id: xwin-crt
@@ -231,11 +234,16 @@ jobs:
       - name: Retain only Windows QA dependencies
         id: qa-trim
         continue-on-error: true
-        # After the setup tests have used the same target. A compatible entry
-        # already holds the dependencies, so a path-only change needs no save.
-        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && steps.qa-pack-target.outcome == 'success' && steps.qa-pack-target.outputs.cache-matched-key == '' }}
+        # Refresh after a cold or cross-registry restore. An entry for this
+        # registry resolution already has the reusable dependencies.
+        if: >-
+          ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') &&
+              steps.qa-pack-target.outcome == 'success' &&
+              !startsWith(steps.qa-pack-target.outputs.cache-matched-key,
+                format('qa-windows-qa-pack-v4-{0}-{1}-{2}-', runner.os, steps.qa-target-key.outputs.compat, steps.qa-target-key.outputs.registry)) }}
         env:
           QA_EXPECTED_COMPAT: ${{ steps.qa-target-key.outputs.compat }}
+          QA_EXPECTED_REGISTRY: ${{ steps.qa-target-key.outputs.registry }}
         run: python3 .github/scripts/qa-windows-target-key.py --trim
 
       - name: Save Windows QA compile cache
@@ -244,7 +252,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: target/qa-pack
-          key: qa-windows-qa-pack-v3-${{ runner.os }}-${{ steps.qa-target-key.outputs.compat }}-${{ steps.qa-target-key.outputs.key }}
+          key: qa-windows-qa-pack-v4-${{ runner.os }}-${{ steps.qa-target-key.outputs.compat }}-${{ steps.qa-target-key.outputs.registry }}-${{ steps.qa-target-key.outputs.key }}
 
       - name: Zip private QA pack
         run: |
