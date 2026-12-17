@@ -378,7 +378,7 @@ jobs:
           retention-days: 14
 
   core:
-    # Four parallel legs of one job: the setup steps run in every leg and each
+    # Six parallel legs of one job: the setup steps run in every leg and each
     # check step names the one leg that runs it. needs.core.result is success
     # only when every leg passed. The service and shard fixture suites are
     # their own leg so they no longer sit behind the authority tests.
@@ -388,7 +388,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [checks, shipped, authority, services]
+        leg: [checks-knurwy, checks-mystery, checks-general, shipped, authority, services]
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
@@ -415,9 +415,8 @@ jobs:
           targets: wasm32-unknown-unknown
           components: clippy
       # One cache per leg: the legs build different feature sets and targets,
-      # and a key is saved only once, by the first leg to finish. On one
-      # shared key the checks leg restored another leg's target and compiled
-      # about 3,700 units (42 of its 66 minutes) on every run.
+      # and a key is saved only once, by the first leg to finish. Split the
+      # check targets so each cache can fit under the entry size limit.
       - uses: Swatinem/rust-cache@v2
         continue-on-error: true
         with:
@@ -429,35 +428,49 @@ jobs:
           cache-on-failure: true
           save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
       - name: Deterministic world generation parity and portable core
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-worldgen-parity
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-mystery' }}
         run: |
           cargo agx check --id worldforge.tests --id worldforge.no-std --id worldforge.wasm --id worldforge.clippy --id worldforge.json-isolation --id worldforge.fingerprint
           cargo agx check --id worldforge.narrow-noise --id worldforge.narrow-noise-clippy --id worldforge.narrow-noise-wasm
       - name: Vendored block compiler compatibility (compile only)
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-vendor-block
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         run: |
           cargo agx check --id vendor.block.check
       - name: Vendored UI text measurement and layout regressions
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-vendor-ui
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         run: |
           cargo test --locked -p bevy_ui --lib widget::text::tests::
           cargo test --locked -p bevy_ui --lib layout::ui_surface::text_buffer_tests::
       - name: Vendored winit retired window regressions
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-vendor-winit
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         run: |
           timeout 600s xvfb-run -a cargo agx check --id winit.retired-destroyed --id winit.native-retired-destroyed
       - name: cargo check --features game
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-game
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         run: cargo check --features game
       - name: Independent product clients
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-product-clients
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         run: |
           cargo check -p projectag-client --bin projectag
           cargo check -p client-services --no-default-features
           cargo check -p tikdong --features gm-playtest-helper --bin playtest-helper
           cargo check -p projectag-client --features gm-playtest-helper --bin playtest-helper
       - name: cargo check (wasm32 web client)
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-wasm-client
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         # The browser client has its own Bevy feature table and dependency
         # set (Cargo.toml wasm32 target); the native checks prove nothing
         # about it. `.cargo/config.toml` carries the getrandom cfg.
@@ -466,32 +479,46 @@ jobs:
           cargo check --target wasm32-unknown-unknown --features game,web-webgl2 --bin engine
           cargo check -p projectag-client --target wasm32-unknown-unknown --features web-webgl2 --bin projectag
       - name: Protected browser fetch test compiles for wasm32
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-protected-fetch
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id services.browser-protected-fetch.wasm-check
       - name: Moonlight unit and native socket tests
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-moonlight-native
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         # Twice: the 2D build, then `3d`, the only build that compiles the gfx
         # quality tables, mesh LOD, scene3d, resume and render-profile tests.
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id moonlight.lib.harness.2d --id moonlight.lib.harness
       - name: Shared world renderer unit tests
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-world-renderer
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id world.lib
       - name: "Moonlight ray tracing: example compiles, GPU-free unit tests"
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-moonlight-raytracing
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         # Shipped desktop sets enable `raytracing` (opt-in, default Off).
         # Runners have no ray-query GPU, so the example is compile-only;
         # run it by hand on an Apple9+ Mac.
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id moonlight.example.raytracing --id moonlight.lib.raytracing
       - name: Independent Moonlight host
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-moonlight-host
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         run: CARGO_TARGET_DIR=target cargo test --locked --manifest-path examples/moonlight-counter/Cargo.toml
       - name: Sundial Garden's rules, gardens and screens
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-sundial-garden
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         run: CARGO_TARGET_DIR=target cargo test --locked --manifest-path examples/sundial-garden/Cargo.toml
       - name: Harmony example rules and application components
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-harmony-examples
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         env:
           CARGO_TARGET_DIR: target
         run: |
@@ -499,7 +526,9 @@ jobs:
           cargo test --locked --manifest-path examples/harmony-games/Cargo.toml --no-default-features --lib
           cargo test --locked --manifest-path examples/harmony-games/Cargo.toml --bin harmony-games
       - name: Skirmish mode rules, wire, bots, match host and server (standalone, no engine)
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-skirmish-rules
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-knurwy' }}
         env:
           CARGO_TARGET_DIR: target
         run: |
@@ -511,12 +540,16 @@ jobs:
       - name: Skirmish server performance gate (release host, 1/64/256 bot matches)
         # docs/operations/skirmish-performance.md: tick cost and bytes per player
         # against scripts/skirmish-performance-budgets.json; about two minutes.
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-skirmish-performance
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-knurwy' }}
         env:
           CARGO_TARGET_DIR: target
         run: bash scripts/skirmish-performance.sh server "$RUNNER_TEMP/skirmish-performance"
       - name: Skirmish mode client on the engine (session, socket, headless playtest)
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-skirmish-client
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-knurwy' }}
         env:
           CARGO_TARGET_DIR: target
         run: |
@@ -524,12 +557,16 @@ jobs:
           cargo test --locked --manifest-path crates/skirmish-client/Cargo.toml
           cargo clippy --locked --no-deps --all-targets --manifest-path crates/skirmish-client/Cargo.toml -- -D warnings
       - name: Mystery compile and tests
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-mystery
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-mystery' }}
         env:
           CARGO_TARGET_DIR: target
         run: bash scripts/mystery-ci.sh compile
       - name: Independent Moonlight browser checks
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-moonlight-browser
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         # Resolve the standalone host separately so product features cannot
         # supply missing browser bindings. Reuse the core job's target cache.
         env:
@@ -540,7 +577,9 @@ jobs:
           cargo check --locked --manifest-path examples/harmony-games/Cargo.toml --target wasm32-unknown-unknown --features web-webgl2 --bin harmony-games
           cargo check --locked --manifest-path examples/harmony-games/Cargo.toml --target wasm32-unknown-unknown --features web-webgpu --bin harmony-games
       - name: Engine and launcher package boundaries
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-package-boundaries
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         # The guard (tools/agx/tests/engine_packages.rs) reads these workspaces
         # offline, for the host, wasm32, Android and iOS. Fetch each one for
         # every target first. The guard must not depend on whatever a cache
@@ -555,7 +594,9 @@ jobs:
           cargo fetch --locked --manifest-path examples/harmony-tiled-starter/Cargo.toml
           cargo test --locked --manifest-path tools/agx/Cargo.toml --features engine-checks --test engine_packages
       - name: Knurwy internal native shell
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-knurwy-shell
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-knurwy' }}
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests --id knurwy.clippy --id knurwy.start --id knurwy.start-tests \
@@ -598,8 +639,15 @@ jobs:
       - name: Unit tests (QA harness, window flags and character creator probes)
         # The same build the two literal filters used, plus every
         # games::projectag::qa:: test, which no push job ran before.
-        if: ${{ matrix.leg == 'checks' }}
+        id: check-qa-harness
+        continue-on-error: true
+        if: ${{ matrix.leg == 'checks-general' }}
         run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id client.lib.qa-harness
+      - name: Report core check failures
+        if: ${{ !cancelled() && startsWith(matrix.leg, 'checks-') }}
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: python3 .github/scripts/report-step-failures.py
       - name: Backend product dependency and routing boundaries
         if: ${{ matrix.leg == 'services' }}
         # The compile check omits the hosted-admission feature: Actions swaps
