@@ -6,6 +6,15 @@ mode=$1
 source=$2
 destination=$3
 : "${AGX_CI_PACKAGE_KEY:?Add repository secret AGX_CI_PACKAGE_KEY}"
+if [[ ! "$AGX_CI_PACKAGE_KEY" =~ ^[[:space:]]*([0-9A-Fa-f]{64})[[:space:]]*$ ]]; then
+  echo "The CI package key must be 64 hex characters" >&2
+  exit 2
+fi
+package_key=${BASH_REMATCH[1]}
+if [[ "$package_key" =~ ^0{64}$ ]]; then
+  echo "The CI package key must not be all zeros" >&2
+  exit 2
+fi
 
 private=$(mktemp -d "${RUNNER_TEMP:?}/qa-engine.XXXXXXXX")
 cleanup() {
@@ -18,10 +27,10 @@ gpg=(gpg --no-options --homedir "$private" --batch --no-tty
 
 case "$mode" in
   seal)
-    "${gpg[@]}" --symmetric --cipher-algo AES256 --output "$destination" "$source" 3<<< "$AGX_CI_PACKAGE_KEY"
+    "${gpg[@]}" --symmetric --cipher-algo AES256 --output "$destination" "$source" 3<<< "$package_key"
     ;;
   install)
-    "${gpg[@]}" --decrypt --output "$private/engine" "$source" 3<<< "$AGX_CI_PACKAGE_KEY"
+    "${gpg[@]}" --decrypt --output "$private/engine" "$source" 3<<< "$package_key"
     mkdir -p -- "$(dirname "$destination")"
     install -m 0755 -- "$private/engine" "$destination"
     ;;
