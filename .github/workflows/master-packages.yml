@@ -127,9 +127,13 @@ jobs:
           NATIVE_KEY_HEX: ${{ secrets.PROJECTAG_NATIVE_SIGNING_KEY_HEX }}
         run: |
           set -euo pipefail
+          started=$(date +%s)
           echo "runner cores: $(nproc)"
           # The client test gates open windows under a virtual display.
           bash .github/scripts/with-native-signing-key.sh xvfb-run -a cargo agx ci build gates --shard "${{ matrix.shard }}" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
+          unset NATIVE_KEY_HEX AGX_CI_PACKAGE_KEY
+          # Rebuilt units on a warm cache (registry, vendor) cost the shard budget.
+          node scripts/ci-package-times.mjs "$started"
           ls -l "$RUNNER_TEMP/package"
 
       - &stage-host-tool
