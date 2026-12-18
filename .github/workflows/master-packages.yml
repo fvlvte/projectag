@@ -128,12 +128,16 @@ jobs:
         run: |
           set -euo pipefail
           started=$(date +%s)
-          echo "runner cores: $(nproc)"
+          # Identical trains differ by runner hardware: name it next to each shard's times.
+          echo "runner cores: $(nproc), cpu: $(awk -F': ' '/^model name/ { print $2; exit }' /proc/cpuinfo)"
           # The client test gates open windows under a virtual display.
           bash .github/scripts/with-native-signing-key.sh xvfb-run -a cargo agx ci build gates --shard "${{ matrix.shard }}" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
           unset NATIVE_KEY_HEX AGX_CI_PACKAGE_KEY
           # Rebuilt units on a warm cache (registry, vendor) cost the shard budget.
           node scripts/ci-package-times.mjs "$started"
+          # Stall totals since boot: tests that pause for minutes on a slow runner.
+          for kind in memory io cpu; do echo "pressure $kind: $(tr '\n' ' ' 2>/dev/null < "/proc/pressure/$kind")"; done
+          awk '/^pswp(in|out) / { printf "%s=%s ", $1, $2 } END { print "" }' /proc/vmstat
           ls -l "$RUNNER_TEMP/package"
 
       - &stage-host-tool
