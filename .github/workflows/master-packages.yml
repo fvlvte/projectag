@@ -39,10 +39,6 @@ env:
   CARGO_NET_RETRY: "3"
   # Shipped builds deny warnings, as `cargo agx deploy` does.
   CARGO_BUILD_WARNINGS: deny
-  # Shipped binaries carry the real vendor/native-ext tree and its features,
-  # exactly as a local release; unlock still installs the cargo log filter.
-  # `cargo agx ci build` refuses to package a stubbed build.
-  PROJECTAG_CI_NATIVE_EXT: "1"
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
@@ -293,7 +289,7 @@ jobs:
         run: |
           # The same x86_64-pc-windows-gnu build a local `agx deploy windows`
           # makes (agx resolves mingw when cargo-xwin is absent; do not
-          # install it). The native extension needs posix threads.
+          # install it).
           sudo apt-get -o Acquire::Retries=5 install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
           sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
           sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix

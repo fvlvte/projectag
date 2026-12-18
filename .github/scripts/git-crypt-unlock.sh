@@ -59,9 +59,7 @@ print("git-crypt: worktree is plaintext")
 PY
 
 # Prepare the path crate Cargo expects at vendor/native-ext.
-# On GitHub Actions this writes a stub and wraps `cargo` so public logs do
-# not compile or name the real tree. Laptops unpack the blob. The helper
-# lives under scripts/ (encrypted), not .github/.
+# The encrypted helper writes a Cargo resolution stub and wraps `cargo` on Actions.
 if [[ -f scripts/vendor-pack.py ]]; then
   python3 scripts/vendor-pack.py ci-prepare
 fi

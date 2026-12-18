@@ -39,9 +39,8 @@ LOCKFILES = ("Cargo.lock", "tools/agx/Cargo.lock", "crates/product-start/Cargo.l
 TOOLCHAIN_FILES = ("rust-toolchain.toml",)
 CARGO_CONFIG_DIR = ".cargo"
 
-# Flags and features build-qa-pack actually compiles. On GitHub Actions,
-# qa_local_features drops xworker, then scenario_engine_features(true)
-# appends projectag-editor. The pack also builds the launcher variants.
+# Flags and features build-qa-pack actually compiles. The editor scenario adds
+# projectag-editor to the private QA set. The pack also builds launcher variants.
 BUILD = """\
 cargo xwin build --locked --release --target x86_64-pc-windows-msvc
 engine --bin engine --features game,local-sim,raytracing,qa-harness,projectag-editor
@@ -272,8 +271,17 @@ def compatibility_key(root: Path) -> str:
     return digest.hexdigest()
 
 
+def require_qa_feature_recipe(root: Path) -> None:
+    path = "tools/agx/src/features.rs"
+    source = (root / path).read_text(encoding="utf-8")
+    actual = re.search(r'^pub const LOCAL_BASE: &str = "([^"]+)";$', source, re.M)
+    if actual is None or actual[1] != "game,local-sim,raytracing":
+        raise SystemExit(f"{path}: LOCAL_BASE must be game,local-sim,raytracing")
+
+
 def main() -> None:
     root = Path(".").resolve()
+    require_qa_feature_recipe(root)
     compat = compatibility_key(root)
     registry = registry_key(root)
     if sys.argv[1:] == ["--trim"]:

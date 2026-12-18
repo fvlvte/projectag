@@ -677,10 +677,6 @@ jobs:
         run: python3 .github/scripts/report-step-failures.py
       - name: Backend product dependency and routing boundaries
         if: ${{ matrix.leg == 'services' }}
-        # The compile check omits the hosted-admission feature: Actions swaps
-        # its native crate for an empty stub (scripts/vendor-pack.py), so it
-        # cannot compile here. backend/Dockerfile builds it from the real
-        # sources, and the dependency-closure script still resolves it.
         run: |
           status=0
           python3 backend/scripts/check-product-boundaries.py || status=1
@@ -690,6 +686,7 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.composition.gateway --id backend.composition.auth || status=1
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.auth-service.unit || status=1
           cargo test --manifest-path backend/Cargo.toml -p config-service --no-default-features || status=1
+          cargo test --locked --manifest-path backend/Cargo.toml -p api-gateway --bin api-gateway release_store::tests:: || status=1
           exit "$status"
       - name: Shipped service image leaves hosted admission off
         if: ${{ matrix.leg == 'services' }}
