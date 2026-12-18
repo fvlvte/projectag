@@ -3,5 +3,10 @@
   "editor": {},
   "playtest": {},
   "shipped": {},
-  "webgl2": {}
+  "webgl2": {
+    "clippy::collapsible_if": 2,
+    "clippy::needless_borrow": 1,
+    "clippy::needless_return": 2,
+    "clippy::too_many_arguments": 1
+  }
 }
