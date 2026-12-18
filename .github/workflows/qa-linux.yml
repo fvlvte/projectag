@@ -259,7 +259,10 @@ jobs:
         env:
           BASE_SHA: ${{ steps.gate_base.outputs.sha }}
         run: |
-          python3 scripts/check-suppressions.py --base "$BASE_SHA"
+          status=0
+          python3 scripts/check-suppressions.py --base "$BASE_SHA" || status=1
+          python3 .github/scripts/check-client-clippy.py --base "$BASE_SHA" || status=1
+          exit "$status"
       - name: Rust formatting (every workspace and standalone package)
         # `cargo fmt` from a workspace root covers all of its members; a
         # virtual manifest is not found through --manifest-path, so enter each
@@ -469,10 +472,10 @@ jobs:
         if: ${{ matrix.leg == 'checks-general' }}
         run: |
           status=0
-          cargo check -p projectag-client --bin projectag || status=1
+          python3 .github/scripts/check-client-clippy.py --profile default || status=1
           cargo check -p client-services --no-default-features || status=1
           cargo check -p tikdong --features gm-playtest-helper --bin playtest-helper || status=1
-          cargo check -p projectag-client --features gm-playtest-helper --bin playtest-helper || status=1
+          python3 .github/scripts/check-client-clippy.py --profile playtest || status=1
           exit "$status"
       - name: cargo check (wasm32 web client)
         id: check-wasm-client
@@ -485,7 +488,7 @@ jobs:
           rustup target add wasm32-unknown-unknown
           status=0
           cargo check --target wasm32-unknown-unknown --features game,web-webgl2 --bin engine || status=1
-          cargo check -p projectag-client --target wasm32-unknown-unknown --features web-webgl2 --bin projectag || status=1
+          python3 .github/scripts/check-client-clippy.py --profile webgl2 || status=1
           exit "$status"
       - name: Protected browser fetch test compiles for wasm32
         id: check-protected-fetch
@@ -633,6 +636,9 @@ jobs:
           cargo test -p projectag-updater --lib || status=1
           cargo test --locked -p tikdong-opus || status=1
           exit "$status"
+      - name: Shipped client Clippy
+        if: ${{ matrix.leg == 'shipped' }}
+        run: python3 .github/scripts/check-client-clippy.py --profile shipped
       - name: Unit tests (hosted pursuit connection helpers)
         if: ${{ matrix.leg == 'authority' }}
         run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id client.hosted-pursuit.helpers
@@ -1324,6 +1330,7 @@ jobs:
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
+          components: clippy
       - name: Unlock git-crypt
         shell: bash
         run: |
@@ -1349,6 +1356,9 @@ jobs:
         shell: bash
         run: |
           cargo test -p projectag-client --features projectag-editor,engine-test-support --lib playtest_lifecycle:: -- --test-threads=1
+      - name: Editor client Clippy
+        shell: bash
+        run: python3 .github/scripts/check-client-clippy.py --profile editor
       - name: Knurwy Windows native shell
         # Native package compilation and counted synthetic tests; this does
         # not claim rendered Windows input or installed-launcher acceptance.
