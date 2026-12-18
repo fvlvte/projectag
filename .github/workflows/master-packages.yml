@@ -186,8 +186,14 @@ jobs:
           gitcrypt-key: ${{ secrets.GITCRYPT_KEY_B64 }}
           native-key-hex: ${{ secrets.PROJECTAG_NATIVE_SIGNING_KEY_HEX }}
           package-key: ${{ secrets.AGX_CI_PACKAGE_KEY }}
-          cache-key: package-macos
-          save-cache: ${{ matrix.part == 'engine' }}
+          # rust-cache ignores key when shared-key is set.
+          cache-key: package-macos-${{ matrix.part }}
+
+      - name: Verify cached macOS vendor libraries
+        env:
+          CI_PATH_SCOPE: package-macos-${{ matrix.part }}
+          AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
+        run: node scripts/ci-path-cache.mjs restore vendor
 
       - name: Build and seal the macos ${{ matrix.part }} part
         env:
@@ -197,10 +203,24 @@ jobs:
           NATIVE_KEY_HEX: ${{ secrets.PROJECTAG_NATIVE_SIGNING_KEY_HEX }}
         run: |
           set -euo pipefail
+          started=$(date +%s)
+          # The grouped start-helper also ships a player launcher. Keep its profile intact.
+          if [ "${{ matrix.part }}" = helper ]; then
+            export CARGO_PROFILE_DIST_LTO=false
+          fi
           bash .github/scripts/with-native-signing-key.sh cargo agx ci build macos --part "${{ matrix.part }}" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
+          unset NATIVE_KEY_HEX AGX_CI_PACKAGE_KEY
+          node scripts/ci-package-times.mjs "$started"
           ls -l "$RUNNER_TEMP/package"
 
       - *stage-host-tool
+
+      - name: Seal macOS vendor libraries
+        if: ${{ steps.setup.outputs.save-paths == 'true' }}
+        continue-on-error: true
+        env:
+          AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
+        run: node scripts/ci-path-cache.mjs save vendor
 
       - name: Upload the sealed macos part
         uses: actions/upload-artifact@v7

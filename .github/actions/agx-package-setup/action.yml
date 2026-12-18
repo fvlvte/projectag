@@ -77,7 +77,7 @@ runs:
         CACHE_NAME: ${{ inputs.cache-key }}
       run: |
         case "$CACHE_NAME" in
-          package-windows|package-macos|package-web|gates-editor-nosim|gates-editor-sim)
+          package-windows|package-macos-*|package-web|gates-editor-nosim|gates-editor-sim)
             echo "dir=$RUNNER_TEMP/agx-host" >> "$GITHUB_OUTPUT" ;;
         esac
     - uses: Swatinem/rust-cache@v2
@@ -98,7 +98,7 @@ runs:
         key: ${{ inputs.cache-variant }}
         cache-on-failure: true
         # The raw workspace contains private build outputs. Only add sealed
-        # host artifacts, within the same immutable entry and writer policy.
+        # host and vendor artifacts within the same entry and writer policy.
         cache-workspace-crates: false
         cache-directories: ${{ steps.paths.outputs.dir }}
         save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && inputs.save-cache == 'true' }}
