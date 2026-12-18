@@ -35,7 +35,21 @@ jobs:
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - &checkout-wait
+        name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        shell: bash
+        run: sleep 45
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -290,7 +304,18 @@ jobs:
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - *checkout-wait
+      - &checkout-shallow-retry
+        name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -320,10 +345,15 @@ jobs:
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
       - name: Install tools
         run: |
           bash .github/scripts/apt-update.sh
@@ -396,10 +426,15 @@ jobs:
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
       - name: Install build dependencies
         run: |
           bash .github/scripts/with-ci-disk-cleanup.sh bash -eo pipefail <<'SETUP'
@@ -779,10 +814,15 @@ jobs:
       # harness converged locally and hit "connection refused" here).
       PROJECTAG_QA_CONVERGE_SEC: "90"
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
       - name: Install build dependencies and PostgreSQL
         run: |
           bash .github/scripts/with-ci-disk-cleanup.sh bash -eo pipefail <<'SETUP'
@@ -946,10 +986,15 @@ jobs:
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
       - name: Install build dependencies
         run: |
           bash .github/scripts/with-ci-disk-cleanup.sh bash -eo pipefail <<'SETUP'
@@ -1046,10 +1091,15 @@ jobs:
       LIBGL_ALWAYS_SOFTWARE: "1"
       PROJECTAG_QA_BACKGROUND: "1"
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
       - name: Install build dependencies, xvfb and Mesa
         run: |
           bash .github/scripts/with-ci-disk-cleanup.sh bash -eo pipefail <<'SETUP'
@@ -1321,10 +1371,15 @@ jobs:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
       CARGO_BUILD_WARNINGS: deny
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
       - uses: ./.github/actions/git-crypt-windows
       - uses: ./.github/actions/rust-toolchain
         with:
@@ -1378,10 +1433,15 @@ jobs:
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
       - name: Install build dependencies
         run: |
           bash .github/scripts/apt-update.sh
@@ -1404,10 +1464,15 @@ jobs:
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
       - name: Install git-crypt
         run: |
           set -euo pipefail

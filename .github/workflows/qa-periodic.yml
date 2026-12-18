@@ -177,7 +177,20 @@ jobs:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
       CARGO_BUILD_WARNINGS: deny
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - &checkout-wait
+        name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        shell: bash
+        run: sleep 45
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Install tools
@@ -218,7 +231,18 @@ jobs:
       PROJECTAG_PUBLIC_BOSS_QA_ADMIT: "1"
       PROJECTAG_CORPSE_QA_ADMIT: "1"
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - *checkout-wait
+      - &checkout-shallow-retry
+        name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -420,10 +444,15 @@ jobs:
       PROJECTAG_QA_BACKGROUND: "1"
       PROJECTAG_QA_CONVERGE_SEC: "90"
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
       - name: Install git-crypt and PostgreSQL
         run: |
           brew install git-crypt postgresql
@@ -633,10 +662,15 @@ jobs:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
       WGPU_BACKEND: dx12
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
       - uses: ./.github/actions/git-crypt-windows
       - uses: ./.github/actions/rust-toolchain
         with:
@@ -674,10 +708,15 @@ jobs:
       WGPU_BACKEND: vulkan
       CARGO_TARGET_DIR: target
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
       - name: Install build dependencies, xvfb and Mesa
         run: |
           bash .github/scripts/apt-update.sh
@@ -720,7 +759,17 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - *checkout-wait
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts

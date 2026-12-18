@@ -32,11 +32,21 @@ jobs:
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
-      - name: Checkout
+      - name: Check out
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@v7
-        with:
+        with: &standalone-checkout-inputs
           fetch-depth: 1
           persist-credentials: false
+      - name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        shell: bash
+        run: sleep 45
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@v7
+        with: *standalone-checkout-inputs
 
       - name: Install unlock and pack tools
         run: |

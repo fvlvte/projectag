@@ -24,10 +24,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # One active run per branch; a newer push queues behind it and never
-  # cancels a started build. GitHub keeps only the newest pending run, so a
-  # burst of pushes builds the running commit and the latest one.
-  group: master-packages-${{ github.ref }}
+  group: master-packages-${{ github.sha }}
   cancel-in-progress: false
 
 permissions:
@@ -81,10 +78,26 @@ jobs:
             cache: editor-sim
             save: true
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           # Build and store derivation require full first-parent history;
           # trees are fetched on demand.
+          fetch-depth: 0
+          filter: tree:0
+          persist-credentials: false
+      - &checkout-wait
+        name: Wait before checking out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        shell: bash
+        run: sleep 45
+      - &checkout-full-retry
+        name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@v7
+        with:
           fetch-depth: 0
           filter: tree:0
           persist-credentials: false
@@ -172,13 +185,18 @@ jobs:
       matrix:
         part: ${{ fromJSON(startsWith(github.ref, 'refs/heads/train/desktop/') && '["engine","start","helper"]' || '["engine","start-helper"]') }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           # Build and store derivation require full first-parent history;
           # trees are fetched on demand.
           fetch-depth: 0
           filter: tree:0
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-full-retry
 
       - uses: ./.github/actions/rust-toolchain
         with:
@@ -248,13 +266,18 @@ jobs:
             targets: ""
             workspaces: ""
     steps: &package-steps
-      - uses: actions/checkout@v7
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
         with:
           # Build and store derivation require full first-parent history;
           # trees are fetched on demand.
           fetch-depth: 0
           filter: tree:0
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-full-retry
 
       - name: Linux build dependencies
         if: ${{ runner.os == 'Linux' }}
@@ -476,12 +499,17 @@ jobs:
     timeout-minutes: 45
     steps:
       - &seal-checkout
+        name: Check out
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@v7
         with:
           # The seal checks HEAD's commit-derived version, so it needs history.
           fetch-depth: 0
           filter: tree:0
           persist-credentials: false
+      - *checkout-wait
+      - *checkout-full-retry
 
       - &seal-secrets
         name: Require seal secrets
@@ -573,6 +601,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - *seal-checkout
+      - *checkout-wait
+      - *checkout-full-retry
       - *seal-secrets
       - *seal-dependencies
       - uses: ./.github/actions/rust-toolchain
@@ -612,6 +642,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - *seal-checkout
+      - *checkout-wait
+      - *checkout-full-retry
       - *seal-secrets
       - *seal-dependencies
       - uses: ./.github/actions/rust-toolchain
