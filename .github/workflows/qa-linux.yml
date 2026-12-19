@@ -1456,6 +1456,106 @@ jobs:
       - name: Live splice spacing
         run: cargo test --locked --manifest-path backend/Cargo.toml -p api-gateway --bin api-gateway live_transport_tests::walking_through_live_proxy_preserves_step_spacing -- --ignored --test-threads=1
 
+  windows-cross-checks:
+    # Ten checks.toml ids compile for x86_64-pc-windows-gnu. Windows PCs have
+    # no GNU target or MinGW; this Ubuntu job installs both. Advisory until
+    # its time is known. Each check keeps going after an earlier failure.
+    name: windows cross checks (x86_64-pc-windows-gnu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+    steps:
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
+      - name: Install build dependencies
+        run: |
+          bash .github/scripts/with-ci-disk-cleanup.sh bash -eo pipefail <<'SETUP'
+          bash .github/scripts/apt-update.sh
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev cmake clang
+          SETUP
+      - name: mingw-w64 cross toolchain
+        run: |
+          # The same x86_64-pc-windows-gnu build a local `agx deploy windows`
+          # makes (agx resolves mingw when cargo-xwin is absent; do not
+          # install it).
+          sudo apt-get -o Acquire::Retries=5 install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+          sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+          # A restored cargo cache may carry cargo-xwin from an older run.
+          rm -f "$HOME/.cargo/bin/cargo-xwin"
+          if command -v cargo-xwin >/dev/null; then echo "::error::cargo-xwin on PATH would select MSVC"; exit 1; fi
+      - name: Unlock git-crypt
+        run: |
+          test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
+          bash .github/scripts/git-crypt-unlock.sh
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.99.1"
+          components: clippy
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+        continue-on-error: true
+        with:
+          workspaces: |
+            . -> target
+            tools/agx -> target
+          prefix-key: qa-linux-windows-cross
+          cache-on-failure: true
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
+      - name: agx.windows
+        id: check-agx-windows
+        continue-on-error: true
+        run: cargo agx check --id agx.windows
+      - name: asset-store.windows
+        id: check-asset-store-windows
+        continue-on-error: true
+        run: cargo agx check --id asset-store.windows
+      - name: asset-store.windows-store
+        id: check-asset-store-windows-store
+        continue-on-error: true
+        run: cargo agx check --id asset-store.windows-store
+      - name: asset-store.windows-clippy
+        id: check-asset-store-windows-clippy
+        continue-on-error: true
+        run: cargo agx check --id asset-store.windows-clippy
+      - name: asset-store.winfs
+        id: check-asset-store-winfs
+        continue-on-error: true
+        run: cargo agx check --id asset-store.winfs
+      - name: updater.windows
+        id: check-updater-windows
+        continue-on-error: true
+        run: cargo agx check --id updater.windows
+      - name: updater.windows-launch-auth
+        id: check-updater-windows-launch-auth
+        continue-on-error: true
+        run: cargo agx check --id updater.windows-launch-auth
+      - name: client.windows-editor
+        id: check-client-windows-editor
+        continue-on-error: true
+        run: cargo agx check --id client.windows-editor
+      - name: client.windows-playtest-helper
+        id: check-client-windows-playtest-helper
+        continue-on-error: true
+        run: cargo agx check --id client.windows-playtest-helper
+      - name: launcher.windows
+        id: check-launcher-windows
+        continue-on-error: true
+        run: cargo agx check --id launcher.windows
+      - name: Report Windows cross check failures
+        if: ${{ !cancelled() }}
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: python3 .github/scripts/report-step-failures.py
+
   ios-voice-io-race:
     name: iOS voice callback race
     if: ${{ !startsWith(github.ref, 'refs/heads/train/desktop/') }}
