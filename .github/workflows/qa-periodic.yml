@@ -63,7 +63,7 @@ jobs:
         run: |
           set -euo pipefail
           # static.qa-homes reads these three assignments. They are the full lists.
-          linux_shards=(backend windows-settings windows-layouts combat-ui hosted-combat hosted-world hosted-studio hosted-content hosted-shores scenes-port scenes-island editor-journeys editor-panels)
+          linux_shards=(backend windows-settings windows-layouts combat-ui hosted-combat hosted-account hosted-travel hosted-studio hosted-archive hosted-operators hosted-shores scenes-port scenes-island editor-journeys editor-panels)
           macos_shards=(mac mac-hosted)
           rtx_shards=(rtx)
           json() {
@@ -218,7 +218,7 @@ jobs:
       fail-fast: false
       # Every shard at once: a sweep costs its slowest shard, not the sum.
       # A partial dispatch keeps this cap and only narrows the matrix.
-      max-parallel: 13
+      max-parallel: 15
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.linux) }}
     env:
@@ -304,7 +304,7 @@ jobs:
           cargo build --locked --manifest-path backend/Cargo.toml -p projectag-core --features authority \
             --bin content-check --example qa-combat-arena
       - name: Build browser approval auth fixture
-        if: ${{ matrix.shard == 'hosted-world' }}
+        if: ${{ matrix.shard == 'hosted-account' }}
         run: |
           python3 -c 'import sys; sys.path.insert(0, "backend/scripts"); from qa_account_stack import auth_test_executable; auth_test_executable()'
       - name: Harmony pipeline tools
@@ -319,11 +319,11 @@ jobs:
           echo "$RUNNER_TEMP/binaryen/bin" >> "$GITHUB_PATH"
           cargo fetch --locked --manifest-path examples/harmony-games/Cargo.toml
       - name: Build hosted sweep client once
-        if: ${{ matrix.shard == 'hosted-combat' || matrix.shard == 'hosted-world' || matrix.shard == 'hosted-studio' || matrix.shard == 'hosted-content' || matrix.shard == 'hosted-shores' }}
+        if: ${{ matrix.shard == 'hosted-combat' || matrix.shard == 'hosted-account' || matrix.shard == 'hosted-travel' || matrix.shard == 'hosted-studio' || matrix.shard == 'hosted-archive' || matrix.shard == 'hosted-operators' || matrix.shard == 'hosted-shores' }}
         run: |
           features=game,local-sim,raytracing,qa-harness
           # Editor drafts share one client. Account and combat shards do not open the editor.
-          if [[ "$SHARD" == hosted-studio || "$SHARD" == hosted-content || "$SHARD" == hosted-shores ]]; then
+          if [[ "$SHARD" == hosted-studio || "$SHARD" == hosted-archive || "$SHARD" == hosted-operators || "$SHARD" == hosted-shores ]]; then
             features+=,projectag-editor
           fi
           PROJECTAG_DEFAULT_API=off CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
@@ -346,7 +346,7 @@ jobs:
           build_args=()
           # Each hosted shard uses one client feature set. All its fixture
           # binaries were built above; do not repeat Cargo before every case.
-          if [[ "$SHARD" == hosted-combat || "$SHARD" == hosted-world || "$SHARD" == hosted-studio || "$SHARD" == hosted-content || "$SHARD" == hosted-shores ]]; then
+          if [[ "$SHARD" == hosted-combat || "$SHARD" == hosted-account || "$SHARD" == hosted-travel || "$SHARD" == hosted-studio || "$SHARD" == hosted-archive || "$SHARD" == hosted-operators || "$SHARD" == hosted-shores ]]; then
             build_args+=(--no-build)
           fi
           cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa run --driver harness --ready-timeout 240 --require-execution --json \
@@ -781,7 +781,7 @@ jobs:
           path: ${{ runner.temp }}/reports
       - name: Summarize
         env:
-          QA_PERIODIC_SHARDS: backend=${{ needs.linux.result }} windows-settings=${{ needs.linux.result }} windows-layouts=${{ needs.linux.result }} combat-ui=${{ needs.linux.result }} hosted-combat=${{ needs.linux.result }} hosted-world=${{ needs.linux.result }} hosted-studio=${{ needs.linux.result }} hosted-content=${{ needs.linux.result }} hosted-shores=${{ needs.linux.result }} scenes-port=${{ needs.linux.result }} scenes-island=${{ needs.linux.result }} editor-journeys=${{ needs.linux.result }} editor-panels=${{ needs.linux.result }} mac=${{ needs.macos.result }} mac-hosted=${{ needs.macos.result }} rtx=${{ needs.rtx.result }}
+          QA_PERIODIC_SHARDS: backend=${{ needs.linux.result }} windows-settings=${{ needs.linux.result }} windows-layouts=${{ needs.linux.result }} combat-ui=${{ needs.linux.result }} hosted-combat=${{ needs.linux.result }} hosted-account=${{ needs.linux.result }} hosted-travel=${{ needs.linux.result }} hosted-studio=${{ needs.linux.result }} hosted-archive=${{ needs.linux.result }} hosted-operators=${{ needs.linux.result }} hosted-shores=${{ needs.linux.result }} scenes-port=${{ needs.linux.result }} scenes-island=${{ needs.linux.result }} editor-journeys=${{ needs.linux.result }} editor-panels=${{ needs.linux.result }} mac=${{ needs.macos.result }} mac-hosted=${{ needs.macos.result }} rtx=${{ needs.rtx.result }}
           # Checks that run beside the shards; a skipped one did not run.
           QA_PERIODIC_CHECKS: worldforge.live-parity=${{ needs.worldforge-parity.result }} client.windows-playtest-launch=${{ needs.windows-playtest.result }} skirmish.performance-software=${{ needs.skirmish-performance.result }}
           PARTIAL: ${{ needs.plan.outputs.partial }}
