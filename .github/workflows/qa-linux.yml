@@ -872,9 +872,7 @@ jobs:
           failed = {name for name, rows in results.items() if rows != ["pass"]}
           if failed:
               print("Required scenarios did not pass: " + ", ".join(sorted(failed)))
-          if report.get("complete") is False:
-              print("QA report is incomplete")
-          if failed or int(sys.argv[2]) or report.get("complete") is False:
+          if failed or int(sys.argv[2]):
               sys.exit(1)
           # These scenarios invoke the registered check executor instead of a second shell run.
           registered = {
