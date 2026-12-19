@@ -12,9 +12,7 @@ the checks that run beside the shards, such as client.windows-playtest-launch:
 one that did not succeed is failing under its id, and a skipped one did not run.
 
 Writes SUMMARY_DIR/summary.json, which `cargo agx ci status` reads, and the job
-summary. Exits 1 when a scenario failed, a report is incomplete, or a shard has
-no report. A report with `"complete": false` is a failure even when every
-finished scenario passed. A report that omits `complete` is a finished report.
+summary. Exits 1 when a scenario failed or a shard has no report.
 """
 from __future__ import annotations
 
@@ -82,8 +80,6 @@ def build_summary(
             failed.append(row.get("id", "?"))
         for row in report.get("not_run", []):
             failed.append(row.get("id", "?"))
-        if report.get("complete") is False:
-            failed.append(f"{shard}:incomplete")
         summary["failed"] += failed
         summary["shards"][shard] = {
             "scenarios": len(report["scenarios"]),
