@@ -4,6 +4,8 @@
 `cargo fmt` from a workspace root covers all of its members, so a new workspace needs no entry anywhere: each maintained
 manifest that owns a `[workspace]` counts, also before its first commit. vendor/ keeps third-party copies close to upstream
 and output/ holds dated evidence; neither is maintained first-party source. scripts/mystery-ci.sh formats its own roots.
+
+--check-unlisted runs `cargo fmt --check` in the roots without a check of their own in checks.toml: its check fmt.unlisted.
 """
 import pathlib
 import re
@@ -31,5 +33,15 @@ def roots(repository: pathlib.Path) -> list[str]:
     return sorted(found)
 
 
+def unlisted(repository: pathlib.Path) -> list[str]:
+    checks = (repository / "checks.toml").read_text(encoding="utf-8").split("[[check]]")
+    own = {found.group(1) for block in checks if 'command = ["cargo", "fmt", "--check"]' in block
+           and (found := re.search(r'^workspace = "(.+)"$', block, re.M))}
+    return [root for root in roots(repository) if root not in own]
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--check-unlisted"]:
+        failed = [root for root in unlisted(ROOT) if subprocess.run(["cargo", "fmt", "--check"], cwd=ROOT / root).returncode]
+        sys.exit(f"not formatted: {', '.join(failed)}" if failed else 0)
     print("\n".join(roots(ROOT)))
