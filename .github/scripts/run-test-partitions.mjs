@@ -86,7 +86,8 @@ async function main() {
     const selected = parts[i].length;
     console.log(`Part ${i + 1}/${count}: ${selected} selected`);
     for (const line of lines) {
-      if (/^test \S+ \.\.\. (ok|ignored|FAILED)$/.test(line)) console.log(line);
+      const test = /^test \S+ (?:- should panic )?\.\.\. (?:ok|ignored|FAILED)(?=,|$)/.exec(line);
+      if (test) console.log(test[0]);
     }
     // A test can launch a child libtest which prints its own summary first.
     const last = lines.findLast(line => line.startsWith('test result:'));
