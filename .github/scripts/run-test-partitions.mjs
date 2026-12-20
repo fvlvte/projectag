@@ -90,14 +90,17 @@ async function part(selection, mask) {
       return await run('taskset', ['0x' + mask.toString(16), command, ...argv], env);
     }
     // Pass argv as data, never as PowerShell source. Only this child changes affinity.
-    env.PARTITION_COMMAND = JSON.stringify({ command, argv, mask: BigInt.asIntN(64, mask).toString() });
+    // Match execFile's native Cargo executable. PowerShell can otherwise
+    // select cargo.cmd, whose cmd.exe limit is only 8191 characters.
+    const program = command === 'cargo' ? 'cargo.exe' : command;
+    env.PARTITION_COMMAND = JSON.stringify({ program, argv, mask: BigInt.asIntN(64, mask).toString() });
     return await run('powershell.exe', [...powershell, `
       $ErrorActionPreference = 'Stop'
       $job = ConvertFrom-Json $env:PARTITION_COMMAND
       Remove-Item Env:PARTITION_COMMAND
       [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [long]$job.mask
       $arguments = $job.argv
-      & $job.command @arguments
+      & $job.program @arguments
       exit $LASTEXITCODE
     `], env);
   } finally {
