@@ -34,8 +34,8 @@ inputs:
     default: "true"
 outputs:
   save-paths:
-    description: Stage the host tool before rust-cache saves this new primary key
-    value: ${{ steps.paths.outputs.dir != '' && steps.rust.outcome == 'success' && steps.rust.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && inputs.save-cache == 'true' }}
+    description: Run the seal steps for a host miss or a new macOS Rust entry
+    value: ${{ steps.host.outputs.save-key != '' || (startsWith(inputs.cache-key, 'package-macos-') && steps.rust.outcome == 'success' && steps.rust.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && inputs.save-cache == 'true') }}
 runs:
   using: composite
   steps:
@@ -97,15 +97,41 @@ runs:
         shared-key: ${{ inputs.cache-key }}
         key: ${{ inputs.cache-variant }}
         cache-on-failure: true
-        # The raw workspace contains private build outputs. Only add sealed
-        # host and vendor artifacts within the same entry and writer policy.
+        # Keep the path list stable for warm Rust entries. Only sealed macOS
+        # vendor libraries still go in the original directory.
         cache-workspace-crates: false
         cache-directories: ${{ steps.paths.outputs.dir }}
         save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && inputs.save-cache == 'true' }}
-    - name: Check host tool inputs against the unlocked checkout
+    - name: Identify the host tool inputs
+      id: index
       if: ${{ steps.paths.outputs.dir != '' }}
       shell: bash
       env:
         CI_PATH_SCOPE: ${{ inputs.cache-key }}
         AGX_CI_PACKAGE_KEY: ${{ inputs.package-key }}
+      run: node scripts/ci-path-cache.mjs index
+    - uses: actions/cache/restore@v6
+      if: ${{ steps.index.outputs.prefix != '' }}
+      continue-on-error: true
+      with:
+        path: ${{ runner.temp }}/agx-host-tool/snapshot
+        key: ${{ steps.index.outputs.prefix }}latest
+        restore-keys: ${{ steps.index.outputs.prefix }}
+    - name: Check host tool inputs against the unlocked checkout
+      id: host
+      if: ${{ steps.paths.outputs.dir != '' }}
+      shell: bash
+      env:
+        CI_PATH_SCOPE: ${{ inputs.cache-key }}
+        CI_PATH_SAVE: ${{ inputs.save-cache }}
+        AGX_CI_PACKAGE_KEY: ${{ inputs.package-key }}
       run: node scripts/ci-path-cache.mjs restore
+    # Only a trusted writer with no usable snapshot emits a save key. Register
+    # the post-job upload without extracting anything after authentication.
+    - uses: actions/cache@v6
+      if: ${{ steps.host.outputs.save-key != '' }}
+      continue-on-error: true
+      with:
+        path: ${{ runner.temp }}/agx-host-tool/snapshot
+        key: ${{ steps.host.outputs.save-key }}
+        lookup-only: true
