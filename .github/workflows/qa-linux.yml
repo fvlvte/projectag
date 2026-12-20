@@ -694,7 +694,7 @@ jobs:
         # the same reason the `qa fixtures` build did (2026-09-16).
         run: |
           status=0
-          cargo test -p projectag-client --features engine-test-support,raytracing --lib -- --test-threads=1 || status=1
+          node .github/scripts/run-test-partitions.mjs 2 cargo test -p projectag-client --features engine-test-support,raytracing --lib || status=1
           cargo test -p client-services --features ui,test-support --lib || status=1
           cargo test -p projectag-updater --lib || status=1
           cargo test --locked -p tikdong-opus || status=1
