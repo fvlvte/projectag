@@ -383,6 +383,7 @@ jobs:
             crates/moonlight-ops -> target
             crates/moonlight-module -> target
             tools/asset-broker -> target
+            tools/harmony-kit -> target
             crates/harmony-studio -> target
           prefix-key: qa-linux-static-tools
           cache-on-failure: true
@@ -418,7 +419,7 @@ jobs:
           path: ${{ runner.temp }}/patchnotes-terminal.*
           if-no-files-found: warn
           retention-days: 14
-      - name: Studio ABI, scene, module, asset broker and window
+      - name: Studio ABI, scene, module, asset broker, kit and window
         run: |
           for tool in clang wasm-ld node jq; do command -v "$tool"; done
           # Keep compiler diagnostics and fixture output out of public logs.
@@ -426,7 +427,7 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id test.moonlight-abi --id test.moonlight-ops \
             --id test.moonlight-module --id test.asset-broker \
-            --id test.harmony-studio \
+            --id fmt.harmony-kit --id test.harmony-kit --id test.harmony-studio \
             --report "$RUNNER_TEMP/studio-checks.json" \
             > "$RUNNER_TEMP/studio-checks.log" 2>&1 || result=$?
           if [ -s "$RUNNER_TEMP/studio-checks.json" ]; then
