@@ -359,7 +359,8 @@ jobs:
       - name: Install tools
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev nano python3-pil clang lld
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev nano python3-pil clang lld \
+            libasound2-dev libudev-dev libwayland-dev
       - name: Unlock git-crypt
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
@@ -382,6 +383,7 @@ jobs:
             crates/moonlight-ops -> target
             crates/moonlight-module -> target
             tools/asset-broker -> target
+            crates/harmony-studio -> target
           prefix-key: qa-linux-static-tools
           cache-on-failure: true
           save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
@@ -416,7 +418,7 @@ jobs:
           path: ${{ runner.temp }}/patchnotes-terminal.*
           if-no-files-found: warn
           retention-days: 14
-      - name: Studio ABI, scene, module and asset broker
+      - name: Studio ABI, scene, module, asset broker and window
         run: |
           for tool in clang wasm-ld node jq; do command -v "$tool"; done
           # Keep compiler diagnostics and fixture output out of public logs.
@@ -424,6 +426,7 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id test.moonlight-abi --id test.moonlight-ops \
             --id test.moonlight-module --id test.asset-broker \
+            --id test.harmony-studio \
             --report "$RUNNER_TEMP/studio-checks.json" \
             > "$RUNNER_TEMP/studio-checks.log" 2>&1 || result=$?
           if [ -s "$RUNNER_TEMP/studio-checks.json" ]; then
