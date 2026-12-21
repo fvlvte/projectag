@@ -384,6 +384,7 @@ jobs:
             crates/moonlight-module -> target
             tools/asset-broker -> target
             tools/harmony-kit -> target
+            tools/studio-runner -> target
             crates/harmony-studio -> target
           prefix-key: qa-linux-static-tools
           cache-on-failure: true
@@ -419,7 +420,7 @@ jobs:
           path: ${{ runner.temp }}/patchnotes-terminal.*
           if-no-files-found: warn
           retention-days: 14
-      - name: Studio ABI, scene, module, asset broker, kit and window
+      - name: Studio ABI, scene, module, asset broker, kit, runner and window
         run: |
           for tool in clang wasm-ld node jq; do command -v "$tool"; done
           # Keep compiler diagnostics and fixture output out of public logs.
@@ -428,6 +429,7 @@ jobs:
             --id test.moonlight-abi --id test.moonlight-ops \
             --id test.moonlight-module --id test.asset-broker \
             --id fmt.harmony-kit --id test.harmony-kit --id test.harmony-studio \
+            --id test.studio-runner \
             --report "$RUNNER_TEMP/studio-checks.json" \
             > "$RUNNER_TEMP/studio-checks.log" 2>&1 || result=$?
           if [ -s "$RUNNER_TEMP/studio-checks.json" ]; then
@@ -1428,6 +1430,7 @@ jobs:
           workspaces: |
             . -> target
             tools/agx -> target
+            tools/studio-runner -> target
           prefix-key: qa-windows-owned-files
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/train/desktop/staging' }}
@@ -1450,6 +1453,17 @@ jobs:
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id asset-store.windows-native-tests
+      - name: Studio runner on Windows
+        shell: bash
+        run: |
+          # Remove both exclusions with C-19 once admission and include_escape
+          # can launch clang.exe in the AppContainer (permission denied).
+          log="$RUNNER_TEMP/studio-runner.log"
+          cargo test --locked --manifest-path tools/studio-runner/Cargo.toml --workspace -- \
+            --test-threads=1 --color never --exact --skip admission --skip include_escape > "$log" 2>&1
+          awk '/^test result: ok\./ { passed += $4; filtered += $12 }
+               END { print passed, "passed,", filtered, "filtered"
+                     if (!passed || filtered != 2) exit 1 }' "$log"
 
   api-gateway-live-spacing:
     name: api-gateway live spacing
