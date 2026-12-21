@@ -420,7 +420,7 @@ jobs:
           path: ${{ runner.temp }}/patchnotes-terminal.*
           if-no-files-found: warn
           retention-days: 14
-      - name: Studio ABI, scene, module, asset broker, kit, runner and window
+      - name: Studio ABI, scene, module, asset broker, kit and window
         run: |
           for tool in clang wasm-ld node jq; do command -v "$tool"; done
           # Keep compiler diagnostics and fixture output out of public logs.
@@ -429,9 +429,11 @@ jobs:
             --id test.moonlight-abi --id test.moonlight-ops \
             --id test.moonlight-module --id test.asset-broker \
             --id fmt.harmony-kit --id test.harmony-kit --id test.harmony-studio \
-            --id test.studio-runner \
             --report "$RUNNER_TEMP/studio-checks.json" \
             > "$RUNNER_TEMP/studio-checks.log" 2>&1 || result=$?
+          if [ "$result" -ne 0 ]; then
+            python3 .github/scripts/studio-test-summary.py < "$RUNNER_TEMP/studio-checks.log"
+          fi
           if [ -s "$RUNNER_TEMP/studio-checks.json" ]; then
             jq -r '.checks[] | [.id, .status, .duration_ms] | @tsv' "$RUNNER_TEMP/studio-checks.json"
           fi
@@ -1469,6 +1471,7 @@ jobs:
                   print("--" + kind, "" if kind == "lib" else target["name"])
           ' > "$prefix.targets"
           : > "$prefix.log"
+          trap 'python3 .github/scripts/studio-test-summary.py < "$prefix.log"' ERR
           while read -r kind name; do
             args=("$kind")
             if [[ -n "$name" ]]; then args+=("$name"); fi
@@ -1481,8 +1484,8 @@ jobs:
               --test-threads=1 --color never "${filters[@]}" >> "$prefix.log" 2>&1
           done < "$prefix.targets"
           awk '/^test result: ok\./ { passed += $4; filtered += $12 }
-               END { print passed, "passed,", filtered, "filtered"
-                     if (!passed || filtered != 2) exit 1 }' "$prefix.log"
+               END { if (!passed || filtered != 2) exit 1
+                     print passed, "passed,", filtered, "filtered" }' "$prefix.log"
 
   api-gateway-live-spacing:
     name: api-gateway live spacing

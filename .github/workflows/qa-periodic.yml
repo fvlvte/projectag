@@ -554,6 +554,7 @@ jobs:
           host="$(rustc -vV | sed -n 's/^host: //p')"
           test -x "$sysroot/lib/rustlib/$host/bin/rust-lld"
           test -f "$sysroot/lib/libLLVM.dylib"
+          trap 'python3 .github/scripts/studio-test-summary.py < "$RUNNER_TEMP/studio-runner.log"' ERR
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id test.studio-runner > "$RUNNER_TEMP/studio-runner.log" 2>&1
 
