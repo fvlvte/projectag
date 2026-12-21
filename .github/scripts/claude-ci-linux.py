@@ -1,5 +1,6 @@
 """Linux shard setup. Only fixed diagnostics may leave the encrypted run step."""
 from contextlib import contextmanager
+import errno
 import json
 import os
 from pathlib import Path
@@ -101,11 +102,31 @@ def history():
     git("merge-base", "HEAD", "refs/remotes/origin/master")
 
 
+def listed(path):
+    """True when the path carries a POSIX access-control list, or that cannot be told.
+
+    The product's operator-file reader (crates/client-services/src/private_files_unix.c,
+    no_access_acl) refuses a key whose directory chain or file has one, so a scratch
+    under such a parent fails every test that reads a generated 0600 fixture key
+    (2026-12-21: agx.tests, 61 failures with "Operation not permitted")."""
+    read = getattr(os, "getxattr", None)
+    if read is None:
+        return False
+    for name in ("system.posix_acl_access", "system.posix_acl_default"):
+        try:
+            read(path, name, follow_symlinks=False)
+        except OSError as error:
+            if error.errno in (errno.ENODATA, errno.ENOTSUP):
+                continue
+        return True
+    return False
+
+
 def trusted(directory):
     for part in (*reversed(directory.parents), directory):
         info = part.lstat()
         if (part.is_symlink() or not part.is_dir() or info.st_uid not in (0, os.geteuid())
-                or info.st_mode & 0o022):
+                or info.st_mode & 0o022 or listed(part)):
             return False
     return directory.is_absolute()
 
@@ -114,10 +135,14 @@ def trusted(directory):
 def scratch():
     home = Path.home()
     if trusted(home):
-        path = Path(tempfile.mkdtemp(prefix=".ghci-", dir=home))
+        # Not a hidden name: tools/agx/src/context/patches.py refuses an input under a path part that starts with a dot.
+        path = Path(tempfile.mkdtemp(prefix="ghci-", dir=home))
+        print("ghci: scratch under the runner home", flush=True)
     else:
-        # Some runner homes are group writable. Create under a trusted root
-        # instead of relaxing the checks or changing permissions on the image.
+        # Some runner homes are group writable or carry an access-control list.
+        # Create under a trusted root instead of relaxing the checks or changing
+        # permissions on the image.
+        print("ghci: scratch under /var (the runner home is not a trusted parent)", flush=True)
         base = Path("/var")
         if not trusted(base):
             raise ValueError("unsafe parent")
