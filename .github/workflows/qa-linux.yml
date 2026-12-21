@@ -902,7 +902,7 @@ jobs:
         if: ${{ matrix.leg == 'scenarios' }}
         run: |
           status=0
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.asset-library > /dev/null 2>&1 || status=$?
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.asset-library --id asset-library.tests --id asset-id.tests > /dev/null 2>&1 || status=$?
           echo "Asset library checks exited with status $status."
           exit "$status"
       - name: Accounts and ranking scenarios (web accounts, rankings, playtime)
