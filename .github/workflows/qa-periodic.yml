@@ -63,9 +63,10 @@ jobs:
         run: |
           set -euo pipefail
           # static.qa-homes reads these three assignments. They are the full lists.
-          linux_shards=(backend windows-settings windows-layouts combat-ui hosted-combat hosted-account hosted-travel hosted-studio hosted-archive hosted-operators hosted-shores scenes-port scenes-island editor-journeys editor-panels registered-harnesses)
+          linux_shards=(backend windows-settings windows-layouts combat-ui hosted-combat hosted-account hosted-travel hosted-studio hosted-archive hosted-operators hosted-shores scenes-port scenes-island editor-journeys editor-panels)
           macos_shards=(mac mac-hosted)
           rtx_shards=(rtx)
+          harness_shards=(registered-harnesses)
           json() {
             local out="["
             local first=1
@@ -111,7 +112,7 @@ jobs:
           else
             partial=true
           fi
-          valid=("${linux_shards[@]}" "${macos_shards[@]}" "${rtx_shards[@]}")
+          valid=("${linux_shards[@]}" "${macos_shards[@]}" "${rtx_shards[@]}" "${harness_shards[@]}")
           unknown=()
           if [ "$partial" = true ]; then
             for want in "${wanted[@]}"; do
@@ -152,13 +153,7 @@ jobs:
               fi
             done
           fi
-          linux_scenarios=()
-          for name in "${linux_shards[@]}"; do
-            if [ "$name" != registered-harnesses ]; then
-              linux_scenarios+=("$name")
-            fi
-          done
-          linux_json="$(choose "${linux_scenarios[@]}")"
+          linux_json="$(choose "${linux_shards[@]}")"
           macos_json="$(choose "${macos_shards[@]}")"
           selected_text=""
           if [ "${#selected[@]}" -gt 0 ]; then
