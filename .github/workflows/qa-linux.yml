@@ -56,7 +56,14 @@ jobs:
       - name: Install tools
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get -o Acquire::Retries=5 install -y git-crypt gnupg pkg-config libssl-dev nano python3-pil cloc
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt gnupg pkg-config libssl-dev nano python3-pil
+          cloc_dir="$RUNNER_TEMP/cloc-2.10"
+          mkdir -p "$cloc_dir"
+          curl --fail --silent --show-error --location --retry 5 \
+            https://github.com/AlDanial/cloc/releases/download/v2.10/cloc-2.10.pl --output "$cloc_dir/cloc"
+          echo "bf59272455172108072a0a106379f7509fd4349bdcfd85203bac038ccd286d83  $cloc_dir/cloc" | sha256sum --check
+          chmod +x "$cloc_dir/cloc"
+          echo "$cloc_dir" >> "$GITHUB_PATH"
       - name: Unlock git-crypt
         id: unlock
         run: |
@@ -121,6 +128,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: |
           command -v cloc || { echo "::error::cloc is required for the line-count integration tests"; exit 1; }
+          cloc --version
           python3 -B -W error .github/scripts/tests/test_public_guard_repository.py
           python3 -B -W error scripts/tests/test_ci_service_nextest.py
           python3 -B -W error scripts/tests/test_windows_launcher_pe.py
