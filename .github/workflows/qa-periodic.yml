@@ -545,6 +545,17 @@ jobs:
           path: ${{ runner.temp }}/qa-periodic-public/**
           if-no-files-found: warn
           retention-days: 14
+      - name: Studio runner and sandbox
+        if: ${{ matrix.shard == 'mac' }}
+        run: |
+          # The admission fixture uses the Apple frontend and Rust's Wasm linker.
+          test -x "$(xcrun --find clang)"
+          sysroot="$(rustc --print sysroot)"
+          host="$(rustc -vV | sed -n 's/^host: //p')"
+          test -x "$sysroot/lib/rustlib/$host/bin/rust-lld"
+          test -f "$sysroot/lib/libLLVM.dylib"
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
+            --id test.studio-runner > "$RUNNER_TEMP/studio-runner.log" 2>&1
 
   rtx-pack:
     name: rtx pack
