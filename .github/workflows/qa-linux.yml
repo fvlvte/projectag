@@ -720,8 +720,7 @@ jobs:
           cargo check --locked --manifest-path backend/Cargo.toml --no-default-features \
             --features auth-service/projectag,auth-service/harmony,api-gateway/projectag \
             -p api-gateway -p auth-service -p config-service -p projectag-service -p projectag-shard -p migrator || status=1
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.composition.gateway --id backend.composition.auth || status=1
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.auth-service.unit || status=1
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.composition.gateway || status=1
           cargo test --manifest-path backend/Cargo.toml -p config-service --no-default-features || status=1
           cargo test --locked --manifest-path backend/Cargo.toml -p api-gateway --bin api-gateway release_store::tests:: || status=1
           exit "$status"
@@ -946,7 +945,9 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id backend.projectag-service.delivery \
             --id backend.projectag-characters \
-            --id backend.projectag-authority-lifecycle
+            --id backend.projectag-authority-lifecycle \
+            --id backend.composition.auth \
+            --id backend.auth-service.unit
       - name: Corpse linger driver assertions
         if: ${{ matrix.leg == 'harnesses' }}
         timeout-minutes: 15
