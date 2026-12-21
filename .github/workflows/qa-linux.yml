@@ -898,6 +898,13 @@ jobs:
       - name: Environment harness (service, shards, live socket)
         if: ${{ matrix.leg == 'harnesses' }}
         run: cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa backend environment --output "$RUNNER_TEMP/qa-backend/environment"
+      - name: Asset library profiles and gateway
+        if: ${{ matrix.leg == 'scenarios' }}
+        run: |
+          status=0
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.asset-library > /dev/null 2>&1 || status=$?
+          echo "Asset library checks exited with status $status."
+          exit "$status"
       - name: Accounts and ranking scenarios (web accounts, rankings, playtime)
         if: ${{ matrix.leg == 'scenarios' }}
         # Sequential on purpose: the ranking and exchange scripts both bind
