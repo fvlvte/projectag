@@ -56,7 +56,7 @@ jobs:
       - name: Install tools
         run: |
           bash .github/scripts/apt-update.sh
-          sudo apt-get -o Acquire::Retries=5 install -y git-crypt gnupg pkg-config libssl-dev nano python3-pil
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt gnupg pkg-config libssl-dev nano python3-pil cloc
       - name: Unlock git-crypt
         id: unlock
         run: |
@@ -120,6 +120,7 @@ jobs:
           # run without an existing TMPDIR (no storage fallback); runners leave it unset.
           TMPDIR: ${{ runner.temp }}
         run: |
+          command -v cloc || { echo "::error::cloc is required for the line-count integration tests"; exit 1; }
           python3 -B -W error .github/scripts/tests/test_public_guard_repository.py
           python3 -B -W error scripts/tests/test_ci_service_nextest.py
           python3 -B -W error scripts/tests/test_windows_launcher_pe.py
