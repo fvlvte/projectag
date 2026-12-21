@@ -131,23 +131,44 @@ def trusted(directory):
     return directory.is_absolute()
 
 
+FALLBACK = Path("/var")
+
+
+def discard(path, by_root):
+    """Remove the scratch directory and all it holds.
+
+    Under the fallback root the runner owns the directory, so it can empty it, but only
+    root can take its name out of the root-owned parent."""
+    if not by_root:
+        shutil.rmtree(path)
+        return
+    for child in path.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    subprocess.run(["sudo", "-n", "rmdir", str(path)], check=True)
+
+
 @contextmanager
 def scratch():
     home = Path.home()
     if trusted(home):
         # Not a hidden name: tools/agx/src/context/patches.py refuses an input under a path part that starts with a dot.
         path = Path(tempfile.mkdtemp(prefix="ghci-", dir=home))
+        by_root = False
         print("ghci: scratch under the runner home", flush=True)
     else:
         # Some runner homes are group writable or carry an access-control list.
         # Create under a trusted root instead of relaxing the checks or changing
         # permissions on the image.
         print("ghci: scratch under /var (the runner home is not a trusted parent)", flush=True)
-        base = Path("/var")
+        base = FALLBACK
+        by_root = True
         if not trusted(base):
             raise ValueError("unsafe parent")
         path = Path(subprocess.check_output(
-            ["sudo", "-n", "mktemp", "-d", "/var/ghci.XXXXXXXX"], text=True).strip())
+            ["sudo", "-n", "mktemp", "-d", f"{base}/ghci.XXXXXXXX"], text=True).strip())
         if path.parent != base or not path.name.startswith("ghci."):
             raise ValueError("unexpected scratch")
         subprocess.run(["sudo", "-n", "chown", str(os.geteuid()), path], check=True)
@@ -156,7 +177,12 @@ def scratch():
             raise ValueError("unsafe scratch")
         yield dict(os.environ, **dict.fromkeys(("RUNNER_TEMP", "TMPDIR", "TMP", "TEMP"), str(path)))
     finally:
-        shutil.rmtree(path)
+        try:
+            discard(path, by_root)
+        except Exception:
+            # The hosted runner is thrown away with its disk. A finished command keeps its own result:
+            # on 2026-12-21 a failed removal reported two green runs as "preflight failed: command startup".
+            print("ghci: scratch cleanup failed", flush=True)
 
 
 def lane(backup):
