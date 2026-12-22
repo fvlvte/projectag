@@ -112,7 +112,7 @@ jobs:
 
   mac:
     if: startsWith(github.ref_name, 'claude/ci-mac/')
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
