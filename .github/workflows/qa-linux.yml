@@ -971,7 +971,7 @@ jobs:
           sys.exit(int(failure))
           PY
       - name: Accounts and ranking scenarios (web accounts, rankings, playtime)
-        if: ${{ matrix.leg == 'scenarios' }}
+        if: ${{ !cancelled() && matrix.leg == 'scenarios' }}
         # Sequential on purpose: the ranking and exchange scripts both bind
         # loopback port 55441. items.delivery.audit runs in qa-periodic.
         run: |
