@@ -936,7 +936,8 @@ jobs:
 
           work = Path(sys.argv[1])
           failure = False
-          for name, status in zip(sys.argv[2::2], sys.argv[3::2], strict=True):
+          for index in range(2, len(sys.argv), 2):
+              name, status = sys.argv[index:index + 2]
               try:
                   check, = json.loads((work / f"{name}.json").read_bytes())["checks"]
                   state = check["status"] if check["id"] == name else None
