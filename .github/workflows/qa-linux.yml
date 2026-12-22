@@ -394,6 +394,7 @@ jobs:
             tools/asset-broker -> target
             tools/harmony-kit -> target
             tools/studio-runner -> target
+            tools/studio-worker -> target
             crates/harmony-studio -> target
           prefix-key: qa-linux-static-tools
           cache-on-failure: true
@@ -438,6 +439,7 @@ jobs:
             --id test.moonlight-abi --id test.moonlight-ops \
             --id test.moonlight-module --id test.asset-broker \
             --id fmt.harmony-kit --id test.harmony-kit --id test.harmony-studio \
+            --id fmt.studio-worker --id test.studio-worker \
             --report "$RUNNER_TEMP/studio-checks.json" \
             > "$RUNNER_TEMP/studio-checks.log" 2>&1 || result=$?
           if [ "$result" -ne 0 ]; then
