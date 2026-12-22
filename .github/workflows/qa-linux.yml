@@ -910,10 +910,65 @@ jobs:
       - name: Asset library profiles and gateway
         if: ${{ matrix.leg == 'scenarios' }}
         run: |
-          status=0
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.asset-library --id asset-library.tests --id asset-id.tests > /dev/null 2>&1 || status=$?
-          echo "Asset library checks exited with status $status."
-          exit "$status"
+          work="$(mktemp -d "$RUNNER_TEMP/asset-library-checks.XXXXXX" 2>/dev/null)" || work=
+          if [[ -n "$work" ]]; then export ASSET_LIBRARY_FAILURE_LINE="$work/failure-line"; fi
+          checks=()
+          run_check() {
+            local id="$2" status=0
+            if [[ -z "$work" ]]; then
+              printf '%s: not run\n' "$id"
+              return
+            fi
+            cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check "$@" \
+              --report "$work/$id.json" > "$work/$id.log" 2>&1 || status=$?
+            checks+=("$id" "$status")
+          }
+          run_check --id backend.asset-library
+          run_check --id asset-library.tests
+          run_check --id asset-id.tests
+          [[ -n "$work" ]] || exit 1
+
+          python3 - "$work" "${checks[@]}" 2> "$work/summary.log" <<'PY'
+          import json
+          from pathlib import Path
+          import re
+          import sys
+
+          work = Path(sys.argv[1])
+          failure = False
+          for name, status in zip(sys.argv[2::2], sys.argv[3::2], strict=True):
+              try:
+                  check, = json.loads((work / f"{name}.json").read_bytes())["checks"]
+                  state = check["status"] if check["id"] == name else None
+              except (OSError, ValueError, KeyError, TypeError):
+                  state = None
+
+              if state == "passed" and status == "0":
+                  print(f"{name}: passed")
+                  continue
+              failure = True
+              if state != "failed":
+                  print(f"{name}: not run")
+                  continue
+
+              detail = check.get("detail")
+              child_status = (re.fullmatch(r"command failed \(exit status: ([0-9]+)\)", detail)
+                              if isinstance(detail, str) else None)
+              print(f"{name}: failed (exit status {child_status[1] if child_status else status})")
+              line_file = work / "failure-line"
+              if name == "backend.asset-library" and line_file.is_file():
+                  line = line_file.read_bytes().rstrip(b"\r\n")
+                  if re.fullmatch(rb"[1-9][0-9]*", line):
+                      print(f"line {line.decode('ascii')}")
+              failed_tests = set()
+              with (work / f"{name}.log").open("rb") as log:
+                  for line in log:
+                      match = re.fullmatch(rb"test ([A-Za-z0-9_:]+) \.\.\. FAILED", line.rstrip(b"\r\n"))
+                      if match and match[1] not in failed_tests:
+                          failed_tests.add(match[1])
+                          print(f"test {match[1].decode('ascii')} ... FAILED")
+          sys.exit(int(failure))
+          PY
       - name: Accounts and ranking scenarios (web accounts, rankings, playtime)
         if: ${{ matrix.leg == 'scenarios' }}
         # Sequential on purpose: the ranking and exchange scripts both bind
