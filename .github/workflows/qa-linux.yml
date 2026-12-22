@@ -705,11 +705,16 @@ jobs:
         # the same reason the `qa fixtures` build did (2026-09-16).
         run: |
           status=0
-          node .github/scripts/run-test-partitions.mjs 2 cargo test -p projectag-client --features engine-test-support,raytracing --lib || status=1
+          node .github/scripts/run-test-partitions.mjs 2 cargo test -p projectag-client --config "env.PROJECTAG_ASSET_ROLLBACK_FLOOR.value='2'" --config env.PROJECTAG_ASSET_ROLLBACK_FLOOR.force=true --features engine-test-support,raytracing --lib || status=1
           cargo test -p client-services --features ui,test-support --lib || status=1
-          cargo test -p projectag-updater --lib || status=1
+          cargo test -p projectag-updater --config "env.PROJECTAG_ASSET_ROLLBACK_FLOOR.value='2'" --config env.PROJECTAG_ASSET_ROLLBACK_FLOOR.force=true --lib || status=1
           cargo test --locked -p tikdong-opus || status=1
           exit "$status"
+      - name: Shipped title rollback floor
+        if: ${{ matrix.leg == 'shipped' }}
+        env:
+          CARGO_TARGET_DIR: target
+        run: python3 scripts/check-skirmish-release-assets.py
       - name: Shipped client Clippy
         if: ${{ matrix.leg == 'shipped' }}
         run: python3 .github/scripts/check-client-clippy.py --profile shipped
