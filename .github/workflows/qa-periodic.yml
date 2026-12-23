@@ -804,7 +804,8 @@ jobs:
             --id backend.content-migrate \
             --id backend.content-store \
             --id backend.migration-rollback \
-            --id backend.projectag-world-quest-sid
+            --id backend.projectag-world-quest-sid \
+            --id backend.studio-release-merge
 
   report:
     name: report
