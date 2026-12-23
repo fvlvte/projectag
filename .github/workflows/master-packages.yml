@@ -128,6 +128,10 @@ jobs:
           # One writer per cache name: the other shards of that build restore it.
           save-cache: ${{ matrix.save }}
 
+      - &materialize-library
+        name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
+
       - name: Run and seal the ${{ matrix.shard }} gate shard
         env:
           AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
@@ -210,6 +214,8 @@ jobs:
           package-key: ${{ secrets.AGX_CI_PACKAGE_KEY }}
           # rust-cache ignores key when shared-key is set.
           cache-key: package-macos-${{ matrix.part }}
+
+      - *materialize-library
 
       - name: Verify cached macOS vendor libraries
         env:
@@ -306,6 +312,8 @@ jobs:
           cache-key: package-${{ matrix.kind }}
           extra-workspaces: ${{ matrix.workspaces }}
           cache-variant: ${{ matrix.part }}
+
+      - *materialize-library
 
       - name: mingw-w64 cross toolchain
         if: ${{ matrix.kind == 'windows' }}
@@ -540,6 +548,7 @@ jobs:
         env:
           GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
         run: bash .github/scripts/git-crypt-unlock.sh
+      - *materialize-library
 
       - &seal-cache
         uses: Swatinem/rust-cache@v2
@@ -652,12 +661,14 @@ jobs:
         with:
           toolchain: "1.99.1"
       - *seal-unlock
+      - *materialize-library
       - *seal-cache
       - *seal-host-index
       - *seal-host-download
       - *seal-host-restore
       - *seal-host-post
-      - uses: actions/download-artifact@v8
+      - name: Download the Windows engine
+        uses: actions/download-artifact@v8
         with:
           name: agx-windows-engine-${{ github.sha }}
           path: ${{ runner.temp }}/parts/engine
@@ -698,12 +709,14 @@ jobs:
         with:
           toolchain: "1.99.1"
       - *seal-unlock
+      - *materialize-library
       - *seal-cache
       - *seal-host-index
       - *seal-host-download
       - *seal-host-restore
       - *seal-host-post
-      - uses: actions/download-artifact@v8
+      - name: Download the WebGL bundle
+        uses: actions/download-artifact@v8
         with:
           name: agx-web-webgl-${{ github.sha }}
           path: ${{ runner.temp }}/parts/webgl

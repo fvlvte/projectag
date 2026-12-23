@@ -69,6 +69,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -338,6 +340,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - name: World generator tests (worldforge), slow files
         timeout-minutes: 15
         run: |
@@ -374,6 +378,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -487,6 +493,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -888,6 +896,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -1121,6 +1131,8 @@ jobs:
           SETUP
       - name: Unlock git-crypt
         run: bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -1269,6 +1281,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -1513,6 +1527,9 @@ jobs:
             export PATH="$HOME/bin:$PATH"
           fi
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        shell: bash
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: Swatinem/rust-cache@v2
         continue-on-error: true
         with:
@@ -1600,6 +1617,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -1646,6 +1665,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -1731,6 +1752,8 @@ jobs:
           fi
       - name: Unlock git-crypt
         run: bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - name: Voice I/O callback ordering
         run: bash mobile/ios/voice-io-race/run.sh
 

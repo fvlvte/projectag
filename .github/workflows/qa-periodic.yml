@@ -200,6 +200,9 @@ jobs:
           sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev
       - name: Unlock git-crypt
         run: bash .github/scripts/git-crypt-unlock.sh
+      - &materialize-library
+        name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -270,6 +273,7 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - *materialize-library
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -463,6 +467,7 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - *materialize-library
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -702,6 +707,9 @@ jobs:
             export PATH="$HOME/bin:$PATH"
           fi
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        shell: bash
+        run: python3 -I -B scripts/asset_library_materialize.py
       - name: Test draft through a real sealed helper
         shell: bash
         run: python3 scripts/test-windows-playtest-launch.py
@@ -746,6 +754,7 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - *materialize-library
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -786,6 +795,7 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - *materialize-library
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
