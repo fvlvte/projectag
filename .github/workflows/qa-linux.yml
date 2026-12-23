@@ -236,7 +236,7 @@ jobs:
             --id py.crowd-load --id mobile.startup.security --id backend.delivery-counts --id client.studio-model-drop-bridge \
             --id py.moonlight-web-fetch --id py.asset-tags-migration --id py.qa-hosted-model-import \
             --id py.qa-pickplace --id py.ground-mix --id py.audio-pipeline --id vendor.bevy-render.browser-gl \
-            --id roblox.renderer-free --id py.bazel-client-floor
+            --id roblox.renderer-free
       - name: Content check
         run: cargo run --quiet --manifest-path backend/Cargo.toml -p projectag-core --bin content-check
       - name: Resolve gate comparison base
@@ -715,6 +715,14 @@ jobs:
         env:
           CARGO_TARGET_DIR: target
         run: python3 scripts/check-skirmish-release-assets.py
+      - name: Bazel client rollback floor
+        if: ${{ matrix.leg == 'shipped' }}
+        # The generator reads locked offline root-workspace metadata, including
+        # Windows-only crates. Fetch that lockfile here; the static job does not
+        # restore the root registry.
+        run: |
+          cargo fetch --locked
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id py.bazel-client-floor
       - name: Shipped client Clippy
         if: ${{ matrix.leg == 'shipped' }}
         run: python3 .github/scripts/check-client-clippy.py --profile shipped
