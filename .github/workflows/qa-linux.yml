@@ -446,6 +446,7 @@ jobs:
             workspaces: |
               tools/agx -> target
               crates/harmony-studio -> target
+              crates/harmony-app -> target
               crates/moonlight-stage -> target
               crates/moonlight-stage/shader-check -> target
           - leg: tools
@@ -510,7 +511,7 @@ jobs:
         run: |
           for tool in clang wasm-ld node jq; do command -v "$tool"; done
           case "$LEG" in
-            window-stage) set -- --id test.harmony-studio --id stage.test --id stage.clippy --id stage.shader-check ;;
+            window-stage) set -- --id test.harmony-studio --id test.harmony-app --id harmony-app.clippy --id stage.test --id stage.clippy --id stage.shader-check ;;
             tools) set -- \
               --id test.moonlight-abi --id test.moonlight-ops \
               --id test.moonlight-module --id test.moonlight-ecs --id test.moonlight-std \
