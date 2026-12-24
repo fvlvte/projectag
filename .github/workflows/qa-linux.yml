@@ -394,14 +394,6 @@ jobs:
           workspaces: |
             tools/agx -> target
             crates/wykrety -> target
-            crates/moonlight-abi -> target
-            crates/moonlight-ops -> target
-            crates/moonlight-module -> target
-            tools/asset-broker -> target
-            tools/harmony-kit -> target
-            tools/studio-runner -> target
-            tools/studio-worker -> target
-            crates/harmony-studio -> target
           prefix-key: qa-linux-static-tools
           cache-on-failure: true
           save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
@@ -436,16 +428,100 @@ jobs:
           path: ${{ runner.temp }}/patchnotes-terminal.*
           if-no-files-found: warn
           retention-days: 14
-      - name: Studio ABI, scene, module, asset broker, kit and window
+
+  harmony-suites:
+    # Harmony's own suites and their Clippy, beside static-tools so the
+    # longest job of the train does not grow. Two legs of one matrix: the
+    # window and the stage build Bevy, the other leg builds the Studio tools,
+    # game blocks and libraries. needs.harmony-suites.result is success only
+    # when both legs passed.
+    name: harmony suites ${{ matrix.leg }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: window-stage
+            workspaces: |
+              tools/agx -> target
+              crates/harmony-studio -> target
+              crates/moonlight-stage -> target
+          - leg: tools
+            workspaces: |
+              tools/agx -> target
+              crates/moonlight-abi -> target
+              crates/moonlight-ops -> target
+              crates/moonlight-module -> target
+              crates/moonlight-blocks -> target
+              crates/harmony-figure -> target
+              crates/harmony-import -> target
+              crates/harmony-picture -> target
+              tools/asset-broker -> target
+              tools/harmony-kit -> target
+              tools/studio-runner -> target
+              tools/studio-worker -> target
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+    steps:
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
+      - name: Install tools
+        run: |
+          bash .github/scripts/apt-update.sh
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev clang lld jq \
+            libasound2-dev libudev-dev libwayland-dev mesa-vulkan-drivers
+      - name: Unlock git-crypt
+        run: |
+          test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
+          bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.99.1"
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        continue-on-error: true
+        with:
+          workspaces: ${{ matrix.workspaces }}
+          prefix-key: qa-linux-harmony-suites
+          key: ${{ matrix.leg }}
+          cache-on-failure: true
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
+      - name: Harmony suites and Clippy
+        env:
+          LEG: ${{ matrix.leg }}
         run: |
           for tool in clang wasm-ld node jq; do command -v "$tool"; done
+          case "$LEG" in
+            window-stage) set -- --id test.harmony-studio --id stage.test --id stage.clippy ;;
+            tools) set -- \
+              --id test.moonlight-abi --id test.moonlight-ops \
+              --id test.moonlight-module --id test.asset-broker --id studio.asset-broker.clippy \
+              --id fmt.harmony-kit --id test.harmony-kit \
+              --id test.studio-runner --id studio-runner.clippy \
+              --id fmt.studio-worker --id test.studio-worker --id studio-worker.clippy \
+              --id test.moonlight-blocks --id moonlight-blocks.clippy \
+              --id test.harmony-figure --id harmony-figure.clippy \
+              --id test.harmony-import --id harmony-import.clippy \
+              --id test.harmony-picture --id harmony-picture.clippy ;;
+            *) echo "unknown leg: $LEG"; exit 1 ;;
+          esac
           # Keep compiler diagnostics and fixture output out of public logs.
           result=0
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
-            --id test.moonlight-abi --id test.moonlight-ops \
-            --id test.moonlight-module --id test.asset-broker \
-            --id fmt.harmony-kit --id test.harmony-kit --id test.harmony-studio \
-            --id fmt.studio-worker --id test.studio-worker \
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check "$@" \
             --report "$RUNNER_TEMP/studio-checks.json" \
             > "$RUNNER_TEMP/studio-checks.log" 2>&1 || result=$?
           if [ "$result" -ne 0 ]; then
@@ -1789,7 +1865,7 @@ jobs:
 
   master-gate:
     name: master gate
-    needs: [static, static-worldforge, static-tools, core, backend, client-engines, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
+    needs: [static, static-worldforge, static-tools, harmony-suites, core, backend, client-engines, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
