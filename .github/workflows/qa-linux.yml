@@ -235,7 +235,7 @@ jobs:
             --id py.coastal-composition --id py.item-models --id py.build-shores-content \
             --id py.shores-model-outputs --id py.derived-spider --id py.shores-next-static \
             --id py.qa-hosted-drafts --id py.harness2 --id py.conductor --id py.conductor-repository \
-            --id py.crowd-load --id mobile.startup.security --id backend.delivery-counts --id client.studio-model-drop-bridge \
+            --id py.harmony-worker-pack --id py.crowd-load --id mobile.startup.security --id backend.delivery-counts --id client.studio-model-drop-bridge \
             --id py.moonlight-web-fetch --id py.asset-tags-migration --id py.qa-hosted-model-import \
             --id py.qa-pickplace --id py.ground-mix --id py.audio-pipeline --id vendor.bevy-render.browser-gl \
             --id roblox.renderer-free
@@ -464,6 +464,7 @@ jobs:
               tools/harmony-kit -> target
               tools/studio-runner -> target
               tools/studio-worker -> target
+              tools/studio-dial -> target
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
@@ -517,6 +518,7 @@ jobs:
               --id fmt.harmony-kit --id test.harmony-kit \
               --id test.studio-runner --id studio-runner.clippy \
               --id fmt.studio-worker --id test.studio-worker --id studio-worker.clippy \
+              --id fmt.studio-dial --id test.studio-dial --id studio-dial.clippy \
               --id test.moonlight-blocks --id moonlight-blocks.clippy \
               --id test.harmony-figure --id harmony-figure.clippy \
               --id test.harmony-import --id harmony-import.clippy \
