@@ -14,6 +14,8 @@ from guard_common import Change, Finding, GuardError, Policy, Update
 
 ATTRIBUTES = ".gitattributes"
 REGULAR_MODES = {"100644", "100755"}
+# git-crypt puts a 12-byte nonce behind its magic and then the content.
+CRYPT_HEADER = len(common.CRYPT_MAGIC) + 12
 
 
 def filters(paths: dict[str, str], attributes: dict[str, bytes]) -> dict[str, bytes]:
@@ -70,7 +72,7 @@ def check_commits(commits: list[str], policy: Policy, repo: Path | None = None) 
     attributes = {oid for attrs in configurations for _, oid in attrs}
     blobs = common.read_blobs(
         [entry.oid for entry in versions.values() if entry.mode != "160000"],
-        len(common.CRYPT_MAGIC), repo, full=attributes,
+        CRYPT_HEADER + 1, repo, full=attributes,
     )
     findings = []
     for entry in versions.values():
@@ -81,6 +83,10 @@ def check_commits(commits: list[str], policy: Policy, repo: Path | None = None) 
             findings.append(Finding(where, "ciphertext where GitHub needs plaintext"))
         elif not plaintext and not encrypted:
             findings.append(Finding(where, "plaintext where ciphertext is required"))
+        elif encrypted and len(blobs[entry.oid]) == CRYPT_HEADER:
+            # Git distrusts a zero-byte checkout of a stored file with content:
+            # it reports a change and rewrites its index on every status.
+            findings.append(Finding(where, "empty file cannot be stored encrypted"))
 
     key = common.crypt_key(repo) if any(blobs[oid].startswith(common.CRYPT_MAGIC) for oid in attributes) else None
     for attrs, paths in configurations.items():
