@@ -226,7 +226,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
-            --id py.studio-assets-crypt --id static.studio-assets-crypt \
+            --id py.studio-assets-crypt --id static.studio-assets-crypt --id py.studio-gaps \
             --id py.harmony-artifacts --id py.harmony-verify-dispatch --id py.harmony-codex-local \
             --id py.harmony-codex-executor --id py.harmony-workflow --id py.harmony-linux-workspace \
             --id py.harmony-gate-docker --id py.harmony-source-policy --id py.harmony-e2e-harness \
