@@ -1005,7 +1005,8 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id backend.harmony-clippy --id backend.harmony-gateway \
             --id backend.payments --id backend.migrator-versions \
-            --id backend.social-service --id social-service.gateway-e2e
+            --id backend.social-service --id social-service.gateway-e2e \
+            --id backend.studio-service --id backend.studio-service.clippy --id studio-service.database
       - name: Exchange harness (bank, mail, trade receipts)
         if: ${{ matrix.leg == 'harnesses' }}
         run: cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa backend exchange --output "$RUNNER_TEMP/qa-backend/exchange"
