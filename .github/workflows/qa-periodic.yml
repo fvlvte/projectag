@@ -817,9 +817,51 @@ jobs:
             --id backend.projectag-world-quest-sid \
             --id backend.studio-release-merge
 
+  lean-proofs:
+    # Every proof.* check, whatever changed. A train runs only those its change
+    # is about (qa-linux, lean-proofs).
+    name: lean proofs
+    needs: plan
+    if: ${{ needs.plan.result == 'success' && needs.plan.outputs.partial == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+    steps:
+      - *checkout-shallow
+      - *checkout-wait
+      - *checkout-shallow-retry
+      - name: Install tools
+        run: |
+          bash .github/scripts/apt-update.sh
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev zstd
+      - name: Unlock git-crypt
+        run: |
+          test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
+          bash .github/scripts/git-crypt-unlock.sh
+      - *materialize-library
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.99.1"
+      # Restores what qa-linux saved on master. The sweep saves no cache.
+      - name: Restore the Lean archive
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/lean/*.tar.zst
+          key: lean-linux-${{ hashFiles('proofs/lean-toolchain') }}
+      - name: Check and unpack the pinned Lean release
+        run: |
+          bash proofs/ci.sh lean "$RUNNER_TEMP/lean"
+          echo "$RUNNER_TEMP/lean/lean/bin" >> "$GITHUB_PATH"
+      - name: Lean proofs
+        run: |
+          models="$(python3 proofs/due.py)"
+          bash proofs/ci.sh prove $models
+
   report:
     name: report
-    needs: [plan, worldforge-parity, linux, macos, rtx, windows-playtest, skirmish-performance, registered-harnesses]
+    needs: [plan, worldforge-parity, linux, macos, rtx, windows-playtest, skirmish-performance, registered-harnesses, lean-proofs]
     # always() so a failed shard still reaches the summary. A failed plan
     # (an unknown shard name) must not: every shard would look skipped and
     # a green summary would misreport the sweep.
@@ -854,7 +896,7 @@ jobs:
         env:
           QA_PERIODIC_SHARDS: backend=${{ needs.linux.result }} windows-settings=${{ needs.linux.result }} windows-layouts=${{ needs.linux.result }} combat-ui=${{ needs.linux.result }} hosted-combat=${{ needs.linux.result }} hosted-account=${{ needs.linux.result }} hosted-travel=${{ needs.linux.result }} hosted-studio=${{ needs.linux.result }} hosted-archive=${{ needs.linux.result }} hosted-operators=${{ needs.linux.result }} hosted-shores=${{ needs.linux.result }} scenes-port=${{ needs.linux.result }} scenes-island=${{ needs.linux.result }} editor-journeys=${{ needs.linux.result }} editor-panels=${{ needs.linux.result }} mac=${{ needs.macos.result }} mac-hosted=${{ needs.macos.result }} rtx=${{ needs.rtx.result }}
           # Checks that run beside the shards; a skipped one did not run.
-          QA_PERIODIC_CHECKS: worldforge.live-parity=${{ needs.worldforge-parity.result }} client.windows-playtest-launch=${{ needs.windows-playtest.result }} skirmish.performance-software=${{ needs.skirmish-performance.result }} registered-harnesses=${{ needs.registered-harnesses.result }}
+          QA_PERIODIC_CHECKS: worldforge.live-parity=${{ needs.worldforge-parity.result }} client.windows-playtest-launch=${{ needs.windows-playtest.result }} skirmish.performance-software=${{ needs.skirmish-performance.result }} registered-harnesses=${{ needs.registered-harnesses.result }} lean-proofs=${{ needs.lean-proofs.result }}
           PARTIAL: ${{ needs.plan.outputs.partial }}
           SELECTED: ${{ needs.plan.outputs.selected }}
         run: |

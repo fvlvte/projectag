@@ -226,7 +226,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
-            --id py.studio-assets-crypt --id static.studio-assets-crypt \
+            --id py.studio-assets-crypt --id static.studio-assets-crypt --id py.studio-gaps \
             --id py.harmony-artifacts --id py.harmony-verify-dispatch --id py.harmony-codex-local \
             --id py.harmony-codex-executor --id py.harmony-workflow --id py.harmony-linux-workspace \
             --id py.harmony-gate-docker --id py.harmony-source-policy --id py.harmony-e2e-harness \
@@ -235,7 +235,7 @@ jobs:
             --id py.coastal-composition --id py.item-models --id py.build-shores-content \
             --id py.shores-model-outputs --id py.derived-spider --id py.shores-next-static \
             --id py.qa-hosted-drafts --id py.harness2 --id py.conductor --id py.conductor-repository \
-            --id py.crowd-load --id mobile.startup.security --id backend.delivery-counts --id client.studio-model-drop-bridge \
+            --id py.harmony-worker-pack --id py.crowd-load --id mobile.startup.security --id backend.delivery-counts --id client.studio-model-drop-bridge \
             --id py.moonlight-web-fetch --id py.asset-tags-migration --id py.qa-hosted-model-import \
             --id py.qa-pickplace --id py.ground-mix --id py.audio-pipeline --id vendor.bevy-render.browser-gl \
             --id roblox.renderer-free
@@ -429,15 +429,103 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  lean-proofs:
+    # Lean runs on none of our computers, so this job alone judges proof.*
+    # before a landing. It always starts, because a skipped required job counts
+    # as red. The triggers in checks.toml decide which proofs it runs.
+    name: lean proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+    steps:
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - *checkout-wait
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          bash .github/scripts/apt-update.sh
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev zstd
+      - name: Unlock git-crypt
+        run: |
+          test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
+          bash .github/scripts/git-crypt-unlock.sh
+      - name: Select the proofs this train is about
+        id: due
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/heads/${DEFAULT_BRANCH}"
+          base="$(git merge-base HEAD FETCH_HEAD)"
+          if [ "$base" = "$GITHUB_SHA" ]; then base="$(git rev-parse --verify HEAD^)"; fi
+          models="$(python3 proofs/due.py "$base")"
+          echo "Proofs to run: ${models:-none}"
+          echo "models=$models" >> "$GITHUB_OUTPUT"
+      - name: Materialize library assets
+        if: ${{ steps.due.outputs.models != '' }}
+        run: python3 -I -B scripts/asset_library_materialize.py
+      - uses: ./.github/actions/rust-toolchain
+        if: ${{ steps.due.outputs.models != '' }}
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ steps.due.outputs.models != '' }}
+        continue-on-error: true
+        with:
+          workspaces: |
+            backend -> target
+            crates/moonlight-ops -> target
+            crates/moonlight-blocks -> target
+          prefix-key: qa-linux-lean-proofs
+          cache-on-failure: true
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
+      - name: Restore the Lean archive
+        id: lean-cache
+        if: ${{ steps.due.outputs.models != '' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/lean/*.tar.zst
+          key: lean-linux-${{ hashFiles('proofs/lean-toolchain') }}
+      - name: Check and unpack the pinned Lean release
+        if: ${{ steps.due.outputs.models != '' }}
+        run: |
+          bash proofs/ci.sh lean "$RUNNER_TEMP/lean"
+          echo "$RUNNER_TEMP/lean/lean/bin" >> "$GITHUB_PATH"
+      - name: Save the Lean archive
+        if: ${{ steps.due.outputs.models != '' && steps.lean-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/lean/*.tar.zst
+          key: ${{ steps.lean-cache.outputs.cache-primary-key }}
+      - name: Lean proofs
+        if: ${{ steps.due.outputs.models != '' }}
+        env:
+          MODELS: ${{ steps.due.outputs.models }}
+        run: bash proofs/ci.sh prove $MODELS
+
   harmony-suites:
     # Harmony's own suites and their Clippy, beside static-tools so the
-    # longest job of the train does not grow. Two legs of one matrix: the
-    # window and the stage build Bevy, the other leg builds the Studio tools,
-    # game blocks and libraries. needs.harmony-suites.result is success only
-    # when both legs passed.
+    # longest job of the train does not grow. Three legs of one matrix: the
+    # window and the stage build Bevy, the builder leg runs the Studio runner,
+    # worker and dial, the last leg game blocks, kit and libraries.
+    # needs.harmony-suites.result is success only when every leg passed.
     name: harmony suites ${{ matrix.leg }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -446,6 +534,7 @@ jobs:
             workspaces: |
               tools/agx -> target
               crates/harmony-studio -> target
+              crates/harmony-app -> target
               crates/moonlight-stage -> target
               crates/moonlight-stage/shader-check -> target
           - leg: tools
@@ -462,8 +551,12 @@ jobs:
               crates/harmony-picture -> target
               tools/asset-broker -> target
               tools/harmony-kit -> target
+          - leg: builder
+            workspaces: |
+              tools/agx -> target
               tools/studio-runner -> target
               tools/studio-worker -> target
+              tools/studio-dial -> target
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
@@ -509,18 +602,20 @@ jobs:
         run: |
           for tool in clang wasm-ld node jq; do command -v "$tool"; done
           case "$LEG" in
-            window-stage) set -- --id test.harmony-studio --id stage.test --id stage.clippy --id stage.shader-check ;;
+            window-stage) set -- --id test.harmony-studio --id test.harmony-app --id harmony-app.clippy --id stage.test --id stage.clippy --id stage.shader-check ;;
             tools) set -- \
               --id test.moonlight-abi --id test.moonlight-ops \
               --id test.moonlight-module --id test.moonlight-ecs --id test.moonlight-std \
               --id test.asset-broker --id studio.asset-broker.clippy \
               --id fmt.harmony-kit --id test.harmony-kit \
-              --id test.studio-runner --id studio-runner.clippy \
-              --id fmt.studio-worker --id test.studio-worker --id studio-worker.clippy \
               --id test.moonlight-blocks --id moonlight-blocks.clippy \
               --id test.harmony-figure --id harmony-figure.clippy \
               --id test.harmony-import --id harmony-import.clippy \
               --id test.harmony-picture --id harmony-picture.clippy ;;
+            builder) set -- \
+              --id test.studio-runner --id studio-runner.clippy \
+              --id fmt.studio-worker --id test.studio-worker --id studio-worker.clippy \
+              --id fmt.studio-dial --id test.studio-dial --id studio-dial.clippy ;;
             *) echo "unknown leg: $LEG"; exit 1 ;;
           esac
           # Keep compiler diagnostics and fixture output out of public logs.
@@ -1005,7 +1100,8 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id backend.harmony-clippy --id backend.harmony-gateway \
             --id backend.payments --id backend.migrator-versions \
-            --id backend.social-service --id social-service.gateway-e2e
+            --id backend.social-service --id social-service.gateway-e2e \
+            --id backend.studio-service --id backend.studio-service.clippy --id studio-service.database
       - name: Exchange harness (bank, mail, trade receipts)
         if: ${{ matrix.leg == 'harnesses' }}
         run: cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa backend exchange --output "$RUNNER_TEMP/qa-backend/exchange"
@@ -1869,7 +1965,7 @@ jobs:
 
   master-gate:
     name: master gate
-    needs: [static, static-worldforge, static-tools, harmony-suites, core, backend, client-engines, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
+    needs: [static, static-worldforge, static-tools, lean-proofs, harmony-suites, core, backend, client-engines, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
