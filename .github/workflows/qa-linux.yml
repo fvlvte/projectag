@@ -431,13 +431,13 @@ jobs:
 
   harmony-suites:
     # Harmony's own suites and their Clippy, beside static-tools so the
-    # longest job of the train does not grow. Two legs of one matrix: the
-    # window and the stage build Bevy, the other leg builds the Studio tools,
-    # game blocks and libraries. needs.harmony-suites.result is success only
-    # when both legs passed.
+    # longest job of the train does not grow. Three legs of one matrix: the
+    # window and the stage build Bevy, the builder leg runs the Studio runner,
+    # worker and dial, the last leg game blocks, kit and libraries.
+    # needs.harmony-suites.result is success only when every leg passed.
     name: harmony suites ${{ matrix.leg }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -463,6 +463,9 @@ jobs:
               crates/harmony-picture -> target
               tools/asset-broker -> target
               tools/harmony-kit -> target
+          - leg: builder
+            workspaces: |
+              tools/agx -> target
               tools/studio-runner -> target
               tools/studio-worker -> target
               tools/studio-dial -> target
@@ -517,13 +520,14 @@ jobs:
               --id test.moonlight-module --id test.moonlight-ecs --id test.moonlight-std \
               --id test.asset-broker --id studio.asset-broker.clippy \
               --id fmt.harmony-kit --id test.harmony-kit \
-              --id test.studio-runner --id studio-runner.clippy \
-              --id fmt.studio-worker --id test.studio-worker --id studio-worker.clippy \
-              --id fmt.studio-dial --id test.studio-dial --id studio-dial.clippy \
               --id test.moonlight-blocks --id moonlight-blocks.clippy \
               --id test.harmony-figure --id harmony-figure.clippy \
               --id test.harmony-import --id harmony-import.clippy \
               --id test.harmony-picture --id harmony-picture.clippy ;;
+            builder) set -- \
+              --id test.studio-runner --id studio-runner.clippy \
+              --id fmt.studio-worker --id test.studio-worker --id studio-worker.clippy \
+              --id fmt.studio-dial --id test.studio-dial --id studio-dial.clippy ;;
             *) echo "unknown leg: $LEG"; exit 1 ;;
           esac
           # Keep compiler diagnostics and fixture output out of public logs.
