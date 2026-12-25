@@ -1295,6 +1295,12 @@ jobs:
           if missing:
               sys.exit("Required corpse driver assertions did not pass: " + ", ".join(sorted(missing)))
           PYTEST
+      - name: Harmony launch journey
+        # Last in its leg, so a refusal it finds hides no other harness. Its
+        # studio-dial takes no work with less than 10 GiB free.
+        if: ${{ matrix.leg == 'harnesses' }}
+        timeout-minutes: 45
+        run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id harmony.journey
       - name: Upload backend evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
