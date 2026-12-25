@@ -429,6 +429,94 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  lean-proofs:
+    # Lean runs on none of our computers, so this job alone judges proof.*
+    # before a landing. It always starts, because a skipped required job counts
+    # as red. The triggers in checks.toml decide which proofs it runs.
+    name: lean proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+    steps:
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - *checkout-wait
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          bash .github/scripts/apt-update.sh
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev zstd
+      - name: Unlock git-crypt
+        run: |
+          test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
+          bash .github/scripts/git-crypt-unlock.sh
+      - name: Select the proofs this train is about
+        id: due
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/heads/${DEFAULT_BRANCH}"
+          base="$(git merge-base HEAD FETCH_HEAD)"
+          if [ "$base" = "$GITHUB_SHA" ]; then base="$(git rev-parse --verify HEAD^)"; fi
+          models="$(python3 proofs/due.py "$base")"
+          echo "Proofs to run: ${models:-none}"
+          echo "models=$models" >> "$GITHUB_OUTPUT"
+      - name: Materialize library assets
+        if: ${{ steps.due.outputs.models != '' }}
+        run: python3 -I -B scripts/asset_library_materialize.py
+      - uses: ./.github/actions/rust-toolchain
+        if: ${{ steps.due.outputs.models != '' }}
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ steps.due.outputs.models != '' }}
+        continue-on-error: true
+        with:
+          workspaces: |
+            backend -> target
+            crates/moonlight-ops -> target
+            crates/moonlight-blocks -> target
+          prefix-key: qa-linux-lean-proofs
+          cache-on-failure: true
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
+      - name: Restore the Lean archive
+        id: lean-cache
+        if: ${{ steps.due.outputs.models != '' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/lean/*.tar.zst
+          key: lean-linux-${{ hashFiles('proofs/lean-toolchain') }}
+      - name: Check and unpack the pinned Lean release
+        if: ${{ steps.due.outputs.models != '' }}
+        run: |
+          bash proofs/ci.sh lean "$RUNNER_TEMP/lean"
+          echo "$RUNNER_TEMP/lean/lean/bin" >> "$GITHUB_PATH"
+      - name: Save the Lean archive
+        if: ${{ steps.due.outputs.models != '' && steps.lean-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/lean/*.tar.zst
+          key: ${{ steps.lean-cache.outputs.cache-primary-key }}
+      - name: Lean proofs
+        if: ${{ steps.due.outputs.models != '' }}
+        env:
+          MODELS: ${{ steps.due.outputs.models }}
+        run: bash proofs/ci.sh prove $MODELS
+
   harmony-suites:
     # Harmony's own suites and their Clippy, beside static-tools so the
     # longest job of the train does not grow. Three legs of one matrix: the
@@ -1877,7 +1965,7 @@ jobs:
 
   master-gate:
     name: master gate
-    needs: [static, static-worldforge, static-tools, harmony-suites, core, backend, client-engines, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
+    needs: [static, static-worldforge, static-tools, lean-proofs, harmony-suites, core, backend, client-engines, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
