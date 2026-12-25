@@ -69,6 +69,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
@@ -224,7 +226,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: |
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
-            --id py.studio-assets-crypt --id static.studio-assets-crypt \
+            --id py.studio-assets-crypt --id static.studio-assets-crypt --id py.studio-gaps \
             --id py.harmony-artifacts --id py.harmony-verify-dispatch --id py.harmony-codex-local \
             --id py.harmony-codex-executor --id py.harmony-workflow --id py.harmony-linux-workspace \
             --id py.harmony-gate-docker --id py.harmony-source-policy --id py.harmony-e2e-harness \
@@ -233,7 +235,7 @@ jobs:
             --id py.coastal-composition --id py.item-models --id py.build-shores-content \
             --id py.shores-model-outputs --id py.derived-spider --id py.shores-next-static \
             --id py.qa-hosted-drafts --id py.harness2 --id py.conductor --id py.conductor-repository \
-            --id py.crowd-load --id mobile.startup.security --id backend.delivery-counts --id client.studio-model-drop-bridge \
+            --id py.harmony-worker-pack --id py.crowd-load --id mobile.startup.security --id backend.delivery-counts --id client.studio-model-drop-bridge \
             --id py.moonlight-web-fetch --id py.asset-tags-migration --id py.qa-hosted-model-import \
             --id py.qa-pickplace --id py.ground-mix --id py.audio-pipeline --id vendor.bevy-render.browser-gl \
             --id roblox.renderer-free
@@ -338,6 +340,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - name: World generator tests (worldforge), slow files
         timeout-minutes: 15
         run: |
@@ -374,6 +378,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -388,13 +394,6 @@ jobs:
           workspaces: |
             tools/agx -> target
             crates/wykrety -> target
-            crates/moonlight-abi -> target
-            crates/moonlight-ops -> target
-            crates/moonlight-module -> target
-            tools/asset-broker -> target
-            tools/harmony-kit -> target
-            tools/studio-runner -> target
-            crates/harmony-studio -> target
           prefix-key: qa-linux-static-tools
           cache-on-failure: true
           save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
@@ -429,15 +428,199 @@ jobs:
           path: ${{ runner.temp }}/patchnotes-terminal.*
           if-no-files-found: warn
           retention-days: 14
-      - name: Studio ABI, scene, module, asset broker, kit and window
+
+  lean-proofs:
+    # Lean runs on none of our computers, so this job alone judges proof.*
+    # before a landing. It always starts, because a skipped required job counts
+    # as red. The triggers in checks.toml decide which proofs it runs.
+    name: lean proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+    steps:
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - *checkout-wait
+      - name: Check out again
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          bash .github/scripts/apt-update.sh
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev zstd
+      - name: Unlock git-crypt
+        run: |
+          test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
+          bash .github/scripts/git-crypt-unlock.sh
+      - name: Select the proofs this train is about
+        id: due
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/heads/${DEFAULT_BRANCH}"
+          base="$(git merge-base HEAD FETCH_HEAD)"
+          if [ "$base" = "$GITHUB_SHA" ]; then base="$(git rev-parse --verify HEAD^)"; fi
+          models="$(python3 proofs/due.py "$base")"
+          echo "Proofs to run: ${models:-none}"
+          echo "models=$models" >> "$GITHUB_OUTPUT"
+      - name: Materialize library assets
+        if: ${{ steps.due.outputs.models != '' }}
+        run: python3 -I -B scripts/asset_library_materialize.py
+      - uses: ./.github/actions/rust-toolchain
+        if: ${{ steps.due.outputs.models != '' }}
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ steps.due.outputs.models != '' }}
+        continue-on-error: true
+        with:
+          workspaces: |
+            backend -> target
+            crates/moonlight-ops -> target
+            crates/moonlight-blocks -> target
+          prefix-key: qa-linux-lean-proofs
+          cache-on-failure: true
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
+      - name: Restore the Lean archive
+        id: lean-cache
+        if: ${{ steps.due.outputs.models != '' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/lean/*.tar.zst
+          key: lean-linux-${{ hashFiles('proofs/lean-toolchain') }}
+      - name: Check and unpack the pinned Lean release
+        if: ${{ steps.due.outputs.models != '' }}
+        run: |
+          bash proofs/ci.sh lean "$RUNNER_TEMP/lean"
+          echo "$RUNNER_TEMP/lean/lean/bin" >> "$GITHUB_PATH"
+      - name: Save the Lean archive
+        if: ${{ steps.due.outputs.models != '' && steps.lean-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/lean/*.tar.zst
+          key: ${{ steps.lean-cache.outputs.cache-primary-key }}
+      - name: Lean proofs
+        if: ${{ steps.due.outputs.models != '' }}
+        env:
+          MODELS: ${{ steps.due.outputs.models }}
+        run: bash proofs/ci.sh prove $MODELS
+
+  harmony-suites:
+    # Harmony's own suites and their Clippy, beside static-tools so the
+    # longest job of the train does not grow. Three legs of one matrix: the
+    # window and the stage build Bevy, the builder leg runs the Studio runner,
+    # worker and dial, the last leg game blocks, kit and libraries.
+    # needs.harmony-suites.result is success only when every leg passed.
+    name: harmony suites ${{ matrix.leg }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: window-stage
+            workspaces: |
+              tools/agx -> target
+              crates/harmony-studio -> target
+              crates/harmony-app -> target
+              crates/moonlight-stage -> target
+              crates/moonlight-stage/shader-check -> target
+          - leg: tools
+            workspaces: |
+              tools/agx -> target
+              crates/moonlight-abi -> target
+              crates/moonlight-ops -> target
+              crates/moonlight-module -> target
+              crates/moonlight-ecs -> target
+              crates/moonlight-std -> target
+              crates/moonlight-blocks -> target
+              crates/harmony-figure -> target
+              crates/harmony-import -> target
+              crates/harmony-picture -> target
+              tools/asset-broker -> target
+              tools/harmony-kit -> target
+          - leg: builder
+            workspaces: |
+              tools/agx -> target
+              tools/studio-runner -> target
+              tools/studio-worker -> target
+              tools/studio-dial -> target
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+    steps:
+      - name: Check out
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - *checkout-wait
+      - *checkout-shallow-retry
+      - name: Install tools
+        run: |
+          bash .github/scripts/apt-update.sh
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev clang lld jq \
+            libasound2-dev libudev-dev libwayland-dev mesa-vulkan-drivers
+      - name: Unlock git-crypt
+        run: |
+          test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
+          bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.99.1"
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        continue-on-error: true
+        with:
+          workspaces: ${{ matrix.workspaces }}
+          prefix-key: qa-linux-harmony-suites
+          key: ${{ matrix.leg }}
+          cache-on-failure: true
+          save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
+      - name: Harmony suites and Clippy
+        env:
+          LEG: ${{ matrix.leg }}
         run: |
           for tool in clang wasm-ld node jq; do command -v "$tool"; done
+          case "$LEG" in
+            window-stage) set -- --id test.harmony-studio --id test.harmony-app --id harmony-app.clippy --id stage.test --id stage.clippy --id stage.shader-check ;;
+            tools) set -- \
+              --id test.moonlight-abi --id test.moonlight-ops \
+              --id test.moonlight-module --id test.moonlight-ecs --id test.moonlight-std \
+              --id test.asset-broker --id studio.asset-broker.clippy \
+              --id fmt.harmony-kit --id test.harmony-kit \
+              --id test.moonlight-blocks --id moonlight-blocks.clippy \
+              --id test.harmony-figure --id harmony-figure.clippy \
+              --id test.harmony-import --id harmony-import.clippy \
+              --id test.harmony-picture --id harmony-picture.clippy ;;
+            builder) set -- \
+              --id test.studio-runner --id studio-runner.clippy \
+              --id fmt.studio-worker --id test.studio-worker --id studio-worker.clippy \
+              --id fmt.studio-dial --id test.studio-dial --id studio-dial.clippy ;;
+            *) echo "unknown leg: $LEG"; exit 1 ;;
+          esac
           # Keep compiler diagnostics and fixture output out of public logs.
           result=0
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
-            --id test.moonlight-abi --id test.moonlight-ops \
-            --id test.moonlight-module --id test.asset-broker \
-            --id fmt.harmony-kit --id test.harmony-kit --id test.harmony-studio \
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check "$@" \
             --report "$RUNNER_TEMP/studio-checks.json" \
             > "$RUNNER_TEMP/studio-checks.log" 2>&1 || result=$?
           if [ "$result" -ne 0 ]; then
@@ -485,6 +668,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -703,11 +888,24 @@ jobs:
         # the same reason the `qa fixtures` build did (2026-09-16).
         run: |
           status=0
-          node .github/scripts/run-test-partitions.mjs 2 cargo test -p projectag-client --features engine-test-support,raytracing --lib || status=1
+          node .github/scripts/run-test-partitions.mjs 2 cargo test -p projectag-client --config "env.PROJECTAG_ASSET_ROLLBACK_FLOOR.value='2'" --config env.PROJECTAG_ASSET_ROLLBACK_FLOOR.force=true --features engine-test-support,raytracing --lib || status=1
           cargo test -p client-services --features ui,test-support --lib || status=1
-          cargo test -p projectag-updater --lib || status=1
+          cargo test -p projectag-updater --config "env.PROJECTAG_ASSET_ROLLBACK_FLOOR.value='2'" --config env.PROJECTAG_ASSET_ROLLBACK_FLOOR.force=true --lib || status=1
           cargo test --locked -p tikdong-opus || status=1
           exit "$status"
+      - name: Shipped title rollback floor
+        if: ${{ matrix.leg == 'shipped' }}
+        env:
+          CARGO_TARGET_DIR: target
+        run: python3 scripts/check-skirmish-release-assets.py
+      - name: Bazel client rollback floor
+        if: ${{ matrix.leg == 'shipped' }}
+        # The generator reads locked offline root-workspace metadata, including
+        # Windows-only crates. Fetch that lockfile here; the static job does not
+        # restore the root registry.
+        run: |
+          cargo fetch --locked
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id py.bazel-client-floor
       - name: Shipped client Clippy
         if: ${{ matrix.leg == 'shipped' }}
         run: python3 .github/scripts/check-client-clippy.py --profile shipped
@@ -873,6 +1071,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -900,7 +1100,8 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id backend.harmony-clippy --id backend.harmony-gateway \
             --id backend.payments --id backend.migrator-versions \
-            --id backend.social-service --id social-service.gateway-e2e
+            --id backend.social-service --id social-service.gateway-e2e \
+            --id backend.studio-service --id backend.studio-service.clippy --id studio-service.database
       - name: Exchange harness (bank, mail, trade receipts)
         if: ${{ matrix.leg == 'harnesses' }}
         run: cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa backend exchange --output "$RUNNER_TEMP/qa-backend/exchange"
@@ -910,12 +1111,68 @@ jobs:
       - name: Asset library profiles and gateway
         if: ${{ matrix.leg == 'scenarios' }}
         run: |
-          status=0
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id backend.asset-library --id asset-library.tests --id asset-id.tests > /dev/null 2>&1 || status=$?
-          echo "Asset library checks exited with status $status."
-          exit "$status"
+          work="$(mktemp -d "$RUNNER_TEMP/asset-library-checks.XXXXXX" 2>/dev/null)" || work=
+          if [[ -n "$work" ]]; then export ASSET_LIBRARY_FAILURE_LINE="$work/failure-line"; fi
+          checks=()
+          run_check() {
+            local id="$2" status=0
+            if [[ -z "$work" ]]; then
+              printf '%s: not run\n' "$id"
+              return
+            fi
+            cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check "$@" \
+              --report "$work/$id.json" > "$work/$id.log" 2>&1 || status=$?
+            checks+=("$id" "$status")
+          }
+          run_check --id backend.asset-library
+          run_check --id asset-library.tests
+          run_check --id asset-id.tests
+          [[ -n "$work" ]] || exit 1
+
+          python3 - "$work" "${checks[@]}" 2> "$work/summary.log" <<'PY'
+          import json
+          from pathlib import Path
+          import re
+          import sys
+
+          work = Path(sys.argv[1])
+          failure = False
+          for index in range(2, len(sys.argv), 2):
+              name, status = sys.argv[index:index + 2]
+              try:
+                  check, = json.loads((work / f"{name}.json").read_bytes())["checks"]
+                  state = check["status"] if check["id"] == name else None
+              except (OSError, ValueError, KeyError, TypeError):
+                  state = None
+
+              if state == "passed" and status == "0":
+                  print(f"{name}: passed")
+                  continue
+              failure = True
+              if state != "failed":
+                  print(f"{name}: not run")
+                  continue
+
+              detail = check.get("detail")
+              child_status = (re.fullmatch(r"command failed \(exit status: ([0-9]+)\)", detail)
+                              if isinstance(detail, str) else None)
+              print(f"{name}: failed (exit status {child_status[1] if child_status else status})")
+              line_file = work / "failure-line"
+              if name == "backend.asset-library" and line_file.is_file():
+                  line = line_file.read_bytes().rstrip(b"\r\n")
+                  if re.fullmatch(rb"[1-9][0-9]*", line):
+                      print(f"line {line.decode('ascii')}")
+              failed_tests = set()
+              with (work / f"{name}.log").open("rb") as log:
+                  for line in log:
+                      match = re.fullmatch(rb"test ([A-Za-z0-9_:]+) \.\.\. FAILED", line.rstrip(b"\r\n"))
+                      if match and match[1] not in failed_tests:
+                          failed_tests.add(match[1])
+                          print(f"test {match[1].decode('ascii')} ... FAILED")
+          sys.exit(int(failure))
+          PY
       - name: Accounts and ranking scenarios (web accounts, rankings, playtime)
-        if: ${{ matrix.leg == 'scenarios' }}
+        if: ${{ !cancelled() && matrix.leg == 'scenarios' }}
         # Sequential on purpose: the ranking and exchange scripts both bind
         # loopback port 55441. items.delivery.audit runs in qa-periodic.
         run: |
@@ -1050,6 +1307,8 @@ jobs:
           SETUP
       - name: Unlock git-crypt
         run: bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -1198,6 +1457,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -1442,6 +1703,9 @@ jobs:
             export PATH="$HOME/bin:$PATH"
           fi
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        shell: bash
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: Swatinem/rust-cache@v2
         continue-on-error: true
         with:
@@ -1480,6 +1744,8 @@ jobs:
           cargo metadata --locked --manifest-path "$manifest" --no-deps --format-version 1 2>"$prefix.err" |
             python3 -c '
           import json, sys
+          # Windows would end each line with CR LF, and bash would keep the CR in the target name.
+          sys.stdout.reconfigure(newline="\n")
           package, = (p for p in json.load(sys.stdin)["packages"] if p["name"] == "studio-runner")
           for target in package["targets"]:
               kind = target["kind"][0]
@@ -1527,6 +1793,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -1573,6 +1841,8 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -1658,6 +1928,8 @@ jobs:
           fi
       - name: Unlock git-crypt
         run: bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - name: Voice I/O callback ordering
         run: bash mobile/ios/voice-io-race/run.sh
 
@@ -1693,7 +1965,7 @@ jobs:
 
   master-gate:
     name: master gate
-    needs: [static, static-worldforge, static-tools, core, backend, client-engines, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
+    needs: [static, static-worldforge, static-tools, lean-proofs, harmony-suites, core, backend, client-engines, client, windows-owned-files, ios-voice-io-race, api-gateway-live-spacing, evidence]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
