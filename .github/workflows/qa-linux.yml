@@ -549,6 +549,7 @@ jobs:
               crates/moonlight-blocks -> target
               crates/harmony-figure -> target
               crates/harmony-import -> target
+              crates/harmony-link -> target
               crates/harmony-map -> target
               crates/harmony-picture -> target
               tools/asset-broker -> target
@@ -623,6 +624,7 @@ jobs:
               --id test.moonlight-blocks --id moonlight-blocks.clippy \
               --id test.harmony-figure --id harmony-figure.clippy \
               --id test.harmony-import --id harmony-import.clippy \
+              --id fmt.harmony-link --id test.harmony-link --id clippy.harmony-link \
               --id test.harmony-map --id harmony-map.clippy \
               --id test.harmony-picture --id harmony-picture.clippy ;;
             builder) set -- \
@@ -901,7 +903,7 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests --id knurwy.clippy --id knurwy.start --id knurwy.start-tests \
             --id lobby-wire.tests --id lobby-wire.clippy --id knurwy.lobby-host --id knurwy.lobby-host-clippy --id py.knurwy-self-update \
-            --id services.ui-core --id services.ui-core-clippy
+            --id services.ui-core --id services.ui-core-clippy --id services.product-harmony
       - name: Unit tests (shipped feature set)
         if: ${{ matrix.leg == 'shipped' }}
         # Every `#[cfg(test)]` module in the crate, not only `schedule_tests`:
@@ -1122,7 +1124,8 @@ jobs:
             --id backend.harmony-clippy --id backend.harmony-gateway \
             --id backend.payments --id backend.migrator-versions \
             --id backend.social-service --id social-service.gateway-e2e \
-            --id backend.studio-service --id backend.studio-service.clippy --id studio-service.database
+            --id backend.studio-service --id backend.studio-service.clippy --id studio-service.database \
+            --id studio-service.gateway-e2e --id studio-service.compose
       - name: Exchange harness (bank, mail, trade receipts)
         if: ${{ matrix.leg == 'harnesses' }}
         run: cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa backend exchange --output "$RUNNER_TEMP/qa-backend/exchange"
