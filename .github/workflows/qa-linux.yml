@@ -519,9 +519,10 @@ jobs:
 
   harmony-suites:
     # Harmony's own suites and their Clippy, beside static-tools so the
-    # longest job of the train does not grow. Three legs of one matrix: the
+    # longest job of the train does not grow. Four legs of one matrix: the
     # window and the stage build Bevy, the builder leg runs the Studio runner,
-    # worker and dial, the last leg game blocks, kit and libraries.
+    # worker and dial, the games leg the class games' compiler and engine, the
+    # last leg game blocks, kit and libraries.
     # needs.harmony-suites.result is success only when every leg passed.
     name: harmony suites ${{ matrix.leg }}
     runs-on: ubuntu-latest
@@ -557,6 +558,16 @@ jobs:
               tools/studio-runner -> target
               tools/studio-worker -> target
               tools/studio-dial -> target
+          - leg: games
+            workspaces: |
+              tools/agx -> target
+              crates/moonlight-script -> target
+              crates/moonlight-kit -> target
+              crates/moonlight-things -> target
+              crates/moonlight-show -> target
+              crates/moonlight-net -> target
+              crates/harmony-files -> target
+              tools/script-trust -> target
     env:
       GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
     steps:
@@ -616,6 +627,14 @@ jobs:
               --id test.studio-runner --id studio-runner.clippy \
               --id fmt.studio-worker --id test.studio-worker --id studio-worker.clippy \
               --id fmt.studio-dial --id test.studio-dial --id studio-dial.clippy ;;
+            games) set -- \
+              --id fmt.moonlight-script --id test.moonlight-script --id moonlight-script.clippy \
+              --id fmt.moonlight-kit --id test.moonlight-kit --id moonlight-kit.clippy \
+              --id fmt.moonlight-things --id test.moonlight-things --id moonlight-things.clippy \
+              --id fmt.moonlight-show --id test.moonlight-show --id moonlight-show.clippy \
+              --id fmt.moonlight-net --id test.moonlight-net --id moonlight-net.clippy \
+              --id fmt.harmony-files --id test.harmony-files --id harmony-files.clippy \
+              --id fmt.script-trust --id test.script-trust --id script-trust.planted --id script-trust.clippy ;;
             *) echo "unknown leg: $LEG"; exit 1 ;;
           esac
           # Keep compiler diagnostics and fixture output out of public logs.
