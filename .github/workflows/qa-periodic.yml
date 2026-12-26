@@ -559,7 +559,7 @@ jobs:
             exit 1
           fi
           sudo xcode-select -s "$chosen"
-          clang="$(env -i "$(command -v xcrun)" --find clang)"
+          clang="$(unset DEVELOPER_DIR SDKROOT TOOLCHAINS; xcrun --find clang)"
           echo "Compiler: $clang"
           case "$clang" in
             "$chosen"/*) ;;
