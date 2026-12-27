@@ -549,7 +549,6 @@ jobs:
               crates/moonlight-blocks -> target
               crates/harmony-figure -> target
               crates/harmony-import -> target
-              crates/harmony-map -> target
               crates/harmony-picture -> target
               tools/asset-broker -> target
               tools/harmony-kit -> target
@@ -623,7 +622,6 @@ jobs:
               --id test.moonlight-blocks --id moonlight-blocks.clippy \
               --id test.harmony-figure --id harmony-figure.clippy \
               --id test.harmony-import --id harmony-import.clippy \
-              --id test.harmony-map --id harmony-map.clippy \
               --id test.harmony-picture --id harmony-picture.clippy ;;
             builder) set -- \
               --id test.studio-runner --id studio-runner.clippy \
