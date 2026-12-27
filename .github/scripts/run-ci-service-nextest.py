@@ -10,6 +10,11 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
+SERIAL = "--test-threads=1"
+# nextest starts one process per test, so the catalog, world registry, staff
+# roster and environment that make the in-process runner serial are not shared.
+# Only suites whose tests share no fixed port or folder belong here.
+WORKERS = {"backend.projectag-service": 2}
 
 
 def run_suite(check):
@@ -26,9 +31,9 @@ def run_suite(check):
     split = argv.index("--") if "--" in argv else len(argv)
     cargo_args = [arg for arg in argv[2:split] if arg != "{filter}"]
     harness_args = argv[split + 1:]
-    threads = ["--test-threads=1"] if "--test-threads=1" in harness_args else []
+    threads = [f'--test-threads={WORKERS.get(check["id"], 1)}'] if SERIAL in harness_args else []
     filters = check.get("filters", [])
-    selection = [*filters, *(arg for arg in harness_args if arg not in threads)]
+    selection = [*filters, *(arg for arg in harness_args if arg != SERIAL)]
     test_args = ["--", *selection] if selection else []
     options = ["--config-file", str(ROOT / ".github/qa-service-nextest.toml"), *cargo_args]
     execution = {

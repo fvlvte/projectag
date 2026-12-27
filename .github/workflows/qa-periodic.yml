@@ -66,6 +66,7 @@ jobs:
           linux_shards=(backend windows-settings windows-layouts combat-ui hosted-combat hosted-account hosted-travel hosted-studio hosted-archive hosted-operators hosted-shores scenes-port scenes-island editor-journeys editor-panels)
           macos_shards=(mac mac-hosted)
           rtx_shards=(rtx)
+          harness_shards=(registered-harnesses)
           json() {
             local out="["
             local first=1
@@ -111,7 +112,7 @@ jobs:
           else
             partial=true
           fi
-          valid=("${linux_shards[@]}" "${macos_shards[@]}" "${rtx_shards[@]}")
+          valid=("${linux_shards[@]}" "${macos_shards[@]}" "${rtx_shards[@]}" "${harness_shards[@]}")
           unknown=()
           if [ "$partial" = true ]; then
             for want in "${wanted[@]}"; do
@@ -199,6 +200,9 @@ jobs:
           sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev
       - name: Unlock git-crypt
         run: bash .github/scripts/git-crypt-unlock.sh
+      - &materialize-library
+        name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -231,7 +235,8 @@ jobs:
       PROJECTAG_PUBLIC_BOSS_QA_ADMIT: "1"
       PROJECTAG_CORPSE_QA_ADMIT: "1"
     steps:
-      - name: Check out
+      - &checkout-shallow
+        name: Check out
         id: checkout
         continue-on-error: true
         uses: actions/checkout@v7
@@ -268,6 +273,7 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - *materialize-library
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -461,6 +467,7 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - *materialize-library
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -545,6 +552,18 @@ jobs:
           path: ${{ runner.temp }}/qa-periodic-public/**
           if-no-files-found: warn
           retention-days: 14
+      - name: Studio runner and sandbox
+        if: ${{ matrix.shard == 'mac' }}
+        run: |
+          # The admission fixture uses the Apple frontend and Rust's Wasm linker.
+          test -x "$(xcrun --find clang)"
+          sysroot="$(rustc --print sysroot)"
+          host="$(rustc -vV | sed -n 's/^host: //p')"
+          test -x "$sysroot/lib/rustlib/$host/bin/rust-lld"
+          test -f "$sysroot/lib/libLLVM.dylib"
+          trap 'python3 .github/scripts/studio-test-summary.py < "$RUNNER_TEMP/studio-runner.log"' ERR
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
+            --id test.studio-runner > "$RUNNER_TEMP/studio-runner.log" 2>&1
 
   rtx-pack:
     name: rtx pack
@@ -688,6 +707,9 @@ jobs:
             export PATH="$HOME/bin:$PATH"
           fi
           bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        shell: bash
+        run: python3 -I -B scripts/asset_library_materialize.py
       - name: Test draft through a real sealed helper
         shell: bash
         run: python3 scripts/test-windows-playtest-launch.py
@@ -732,6 +754,7 @@ jobs:
         run: |
           test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
           bash .github/scripts/git-crypt-unlock.sh
+      - *materialize-library
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
@@ -746,9 +769,99 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  registered-harnesses:
+    name: linux (registered-harnesses)
+    needs: plan
+    if: ${{ needs.plan.result == 'success' && (needs.plan.outputs.partial == 'false' || contains(format(' {0} ', needs.plan.outputs.selected), ' registered-harnesses ')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+    steps:
+      - *checkout-shallow
+      - *checkout-wait
+      - *checkout-shallow-retry
+      - name: Install build dependencies and PostgreSQL
+        run: |
+          bash .github/scripts/with-ci-disk-cleanup.sh bash -eo pipefail <<'SETUP'
+          bash .github/scripts/apt-update.sh
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev cmake clang lld llvm postgresql postgresql-contrib
+          sudo systemctl stop postgresql || true
+          pg_bin="$(printf '%s\n' /usr/lib/postgresql/[0-9]*/bin | sort -V | tail -1)"
+          test -x "$pg_bin/pg_ctl"
+          echo "$pg_bin" >> "$GITHUB_PATH"
+          SETUP
+      - name: Unlock git-crypt
+        run: |
+          test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
+          bash .github/scripts/git-crypt-unlock.sh
+      - *materialize-library
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.99.1"
+      - name: Harness tools present
+        run: command -v initdb pg_ctl createdb psql
+      - name: Registered PostgreSQL harnesses
+        timeout-minutes: 75
+        run: |
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
+            --id backend.staff-roster \
+            --id backend.projectag-map-slots \
+            --id backend.projectag-opsinv \
+            --id backend.content-drafts \
+            --id backend.projectag-ai \
+            --id backend.studio-assets \
+            --id backend.content-migrate \
+            --id backend.content-store \
+            --id backend.migration-rollback \
+            --id backend.projectag-world-quest-sid \
+            --id backend.studio-release-merge
+
+  lean-proofs:
+    # Every proof.* check, whatever changed. A train runs only those its change
+    # is about (qa-linux, lean-proofs).
+    name: lean proofs
+    needs: plan
+    if: ${{ needs.plan.result == 'success' && needs.plan.outputs.partial == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
+    steps:
+      - *checkout-shallow
+      - *checkout-wait
+      - *checkout-shallow-retry
+      - name: Install tools
+        run: |
+          bash .github/scripts/apt-update.sh
+          sudo apt-get -o Acquire::Retries=5 install -y git-crypt pkg-config libssl-dev zstd
+      - name: Unlock git-crypt
+        run: |
+          test -n "${GITCRYPT_KEY_B64}" || { echo "Add repository secret GITCRYPT_KEY_B64"; exit 1; }
+          bash .github/scripts/git-crypt-unlock.sh
+      - *materialize-library
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.99.1"
+      # Restores what qa-linux saved on master. The sweep saves no cache.
+      - name: Restore the Lean archive
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/lean/*.tar.zst
+          key: lean-linux-${{ hashFiles('proofs/lean-toolchain') }}
+      - name: Check and unpack the pinned Lean release
+        run: |
+          bash proofs/ci.sh lean "$RUNNER_TEMP/lean"
+          echo "$RUNNER_TEMP/lean/lean/bin" >> "$GITHUB_PATH"
+      - name: Lean proofs
+        run: |
+          models="$(python3 proofs/due.py)"
+          bash proofs/ci.sh prove $models
+
   report:
     name: report
-    needs: [plan, worldforge-parity, linux, macos, rtx, windows-playtest, skirmish-performance]
+    needs: [plan, worldforge-parity, linux, macos, rtx, windows-playtest, skirmish-performance, registered-harnesses, lean-proofs]
     # always() so a failed shard still reaches the summary. A failed plan
     # (an unknown shard name) must not: every shard would look skipped and
     # a green summary would misreport the sweep.
@@ -783,7 +896,7 @@ jobs:
         env:
           QA_PERIODIC_SHARDS: backend=${{ needs.linux.result }} windows-settings=${{ needs.linux.result }} windows-layouts=${{ needs.linux.result }} combat-ui=${{ needs.linux.result }} hosted-combat=${{ needs.linux.result }} hosted-account=${{ needs.linux.result }} hosted-travel=${{ needs.linux.result }} hosted-studio=${{ needs.linux.result }} hosted-archive=${{ needs.linux.result }} hosted-operators=${{ needs.linux.result }} hosted-shores=${{ needs.linux.result }} scenes-port=${{ needs.linux.result }} scenes-island=${{ needs.linux.result }} editor-journeys=${{ needs.linux.result }} editor-panels=${{ needs.linux.result }} mac=${{ needs.macos.result }} mac-hosted=${{ needs.macos.result }} rtx=${{ needs.rtx.result }}
           # Checks that run beside the shards; a skipped one did not run.
-          QA_PERIODIC_CHECKS: worldforge.live-parity=${{ needs.worldforge-parity.result }} client.windows-playtest-launch=${{ needs.windows-playtest.result }} skirmish.performance-software=${{ needs.skirmish-performance.result }}
+          QA_PERIODIC_CHECKS: worldforge.live-parity=${{ needs.worldforge-parity.result }} client.windows-playtest-launch=${{ needs.windows-playtest.result }} skirmish.performance-software=${{ needs.skirmish-performance.result }} registered-harnesses=${{ needs.registered-harnesses.result }} lean-proofs=${{ needs.lean-proofs.result }}
           PARTIAL: ${{ needs.plan.outputs.partial }}
           SELECTED: ${{ needs.plan.outputs.selected }}
         run: |
@@ -791,9 +904,19 @@ jobs:
           if [ "$PARTIAL" = true ]; then
             echo "Partial run (${SELECTED})."
             filtered=()
+            filtered_checks=()
             for name in $SELECTED; do
               found=
               for entry in $QA_PERIODIC_SHARDS; do
+                case "$entry" in
+                  "$name"=*) found=$entry ;;
+                esac
+              done
+              if [ -n "$found" ]; then
+                filtered+=("$found")
+                continue
+              fi
+              for entry in $QA_PERIODIC_CHECKS; do
                 case "$entry" in
                   "$name"=*) found=$entry ;;
                 esac
@@ -802,13 +925,25 @@ jobs:
                 echo "No result for shard ${name}." >&2
                 exit 1
               fi
-              filtered+=("$found")
+              filtered_checks+=("$found")
             done
             if [ "${#filtered[@]}" -eq 0 ]; then
-              echo "Partial run selected no shard." >&2
-              exit 1
+              if [ "${#filtered_checks[@]}" -eq 0 ]; then
+                echo "Partial run selected no shard." >&2
+                exit 1
+              fi
+              status=0
+              for entry in "${filtered_checks[@]}"; do
+                result="${entry#*=}"
+                printf 'Check %s: %s.\n' "${entry%%=*}" "$result" | tee -a "$GITHUB_STEP_SUMMARY"
+                if [ "$result" != success ]; then
+                  status=1
+                fi
+              done
+              exit "$status"
             fi
             QA_PERIODIC_SHARDS="${filtered[*]}"
+            QA_PERIODIC_CHECKS="${filtered_checks[*]}"
             python3 .github/scripts/qa-periodic-report.py "$RUNNER_TEMP/reports" "$RUNNER_TEMP/summary"
           else
             python3 .github/scripts/qa-periodic-report.py "$RUNNER_TEMP/reports" "$RUNNER_TEMP/summary"
