@@ -29,7 +29,7 @@ DEFAULT_MAX_BYTES = 10_000_000_000
 # Cloudflare's free tier is per ACCOUNT, summed over every bucket below; no
 # single bucket or prefix may be budgeted the whole of it.
 ACCOUNT_MAX_BYTES = 10_000_000_000
-ACCOUNT_BUCKETS = ("projectag-cdn", "engine-windows-standalone", "projectag-inbox")
+ACCOUNT_BUCKETS = ("projectag-cdn", "engine-windows-standalone", "projectag-inbox", "aetherforge-db-copy")
 
 # AWS docs: Authenticating Requests (AWS Signature Version 4), GET with Range.
 _AWS_GET_RANGE_SIGNATURE = "f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"
@@ -925,6 +925,10 @@ class R2Client:
         log(f"deleted s3://{self.bucket}/{key}")
 
     def presign_get(self, key: str, expires: int = PRESIGN_SECONDS) -> str:
+        return self.presign("GET", key, expires)
+
+    def presign(self, method: str, key: str, expires: int = PRESIGN_SECONDS) -> str:
+        """An address that allows `method` on `key` and nothing else until it expires."""
         now = utc_now()
         amz_date = now.strftime("%Y%m%dT%H%M%SZ")
         datestamp = now.strftime("%Y%m%d")
@@ -939,7 +943,7 @@ class R2Client:
         }
         headers = {"host": self.host}
         digest, _signed, _canonical = hashed_canonical_request(
-            "GET", canonical_uri, query, headers, "UNSIGNED-PAYLOAD"
+            method, canonical_uri, query, headers, "UNSIGNED-PAYLOAD"
         )
         string_to_sign = f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{digest}"
         signature = hmac.new(
