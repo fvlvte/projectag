@@ -51,7 +51,7 @@ LINKER = re.compile(
 def package_names():
     root = Path(__file__).resolve().parents[2]
     names = set()
-    for workspace in ("tools/agx", "tools/studio-runner", "tools/studio-worker", "crates/harmony-studio"):
+    for workspace in ("tools/agx", "tools/studio-runner", "tools/studio-worker", "crates/harmony-studio", "crates/harmony-drive"):
         with (root / workspace / "Cargo.lock").open("rb") as lock:
             names.update(package["name"] for package in tomllib.load(lock)["package"])
     return names
