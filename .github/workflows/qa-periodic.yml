@@ -902,6 +902,7 @@ jobs:
             --id backend.projectag-ai \
             --id backend.studio-assets \
             --id backend.content-migrate \
+            --id backend.db-restore \
             --id backend.content-store \
             --id backend.migration-rollback \
             --id backend.projectag-world-quest-sid \
