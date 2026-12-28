@@ -1,5 +1,6 @@
 """Publish selected Studio test and build diagnostics from a private log."""
 
+import os
 import re
 import sys
 import tomllib
@@ -83,12 +84,13 @@ def closing_block(lines):
     return sum(bool(line.strip()) for line in block)
 
 
-def report(stream):
+def report(stream, *, suite=None):
+    window_process = suite == "studio.window.process"
     total = None
     hidden = 0
     lines = (raw.removesuffix(b"\n").removesuffix(b"\r") for raw in stream)
     for line in lines:
-        if line in (BUILDING, OUTCOMES):
+        if window_process and line in (BUILDING, OUTCOMES):
             total = None
             if line == OUTCOMES:
                 hidden += closing_block(lines)
@@ -129,4 +131,4 @@ def report(stream):
 
 
 if __name__ == "__main__":
-    report(sys.stdin.buffer)
+    report(sys.stdin.buffer, suite=os.environ.get("SUITE"))

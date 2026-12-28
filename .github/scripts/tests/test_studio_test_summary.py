@@ -1,22 +1,25 @@
 """Exercise the public projection of a private Studio test log."""
 
-import importlib.util
-import io
+import os
+import subprocess
+import sys
 import unittest
-from contextlib import redirect_stdout
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "studio-test-summary.py"
-SPEC = importlib.util.spec_from_file_location("studio_test_summary", SCRIPT)
-summary = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(summary)
 
 
-def report(log):
-    output = io.StringIO()
-    with redirect_stdout(output):
-        summary.report(io.BytesIO(log))
-    return output.getvalue().splitlines()
+def report(log, *, suite=None):
+    env = os.environ.copy()
+    if suite is None:
+        env.pop("SUITE", None)
+    else:
+        env["SUITE"] = suite
+    done = subprocess.run(
+        [sys.executable, "-B", "-W", "error", str(SCRIPT)],
+        input=log, capture_output=True, env=env, check=True,
+    )
+    return done.stdout.decode("ascii").splitlines()
 
 
 class StudioTestSummaryTests(unittest.TestCase):
@@ -47,14 +50,14 @@ class StudioTestSummaryTests(unittest.TestCase):
                     "which needs a visible window",
                 ]
                 log = "\r\n".join(["studio.window.process: outcomes", *block]).encode()
-                self.assertEqual(report(log), block)
+                self.assertEqual(report(log, suite="studio.window.process"), block)
         builder_failed = [
             "studio.window.process: the builder did not build, so no test ran",
             "studio.window.process: window::assets::tests::installed did not build",
             "studio.window.process: studio_e2e did not build",
         ]
         log = "\n".join(["studio.window.process: outcomes", *builder_failed]).encode()
-        self.assertEqual(report(log), builder_failed)
+        self.assertEqual(report(log, suite="studio.window.process"), builder_failed)
 
     def test_foreign_suite_and_private_details_remain_hidden(self):
         self.assertEqual(report(
@@ -90,7 +93,8 @@ class StudioTestSummaryTests(unittest.TestCase):
             b"studio.window.process: window::assets::tests::installed failed with 14 tests\n"
             b"studio.window.process: studio_e2e did not build\n"
             b"studio.window.process: 14 tests ran on Darwin; left out: scripted_todo_on_the_mac, "
-            b"which needs a visible window\n"
+            b"which needs a visible window\n",
+            suite="studio.window.process",
         ), [
             "error: could not compile `harmony-studio` (test)",
             "studio.window.process: window::assets::tests::installed failed with 14 tests",
@@ -114,6 +118,29 @@ class StudioTestSummaryTests(unittest.TestCase):
             "suite::fixture",
             "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out",
         ])
+
+    def test_runner_and_worker_ignore_wrapper_markers_in_test_output(self):
+        result = b"test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n"
+        log = (
+            b"running 1 test\n"
+            b"test suite::fixture ... FAILED\n"
+            b"failures:\n"
+            b"---- suite::fixture stdout ----\n"
+            b"studio.window.process: outcomes\n"
+            b"studio.window.process: window::assets::tests::installed did not build\n"
+            b"studio.window.process: studio_e2e did not build\n"
+            b"studio.window.process: 0 tests ran on Darwin; left out: scripted_todo_on_the_mac, "
+            b"which needs a visible window\n"
+            b"studio.window.process: building suite\n"
+            b"running 1 test\n"
+            b"test synthetic_private_fixture ... FAILED\n"
+            b"failures:\n"
+            b"    synthetic_private_fixture\n"
+            + result + b"failures:\n    suite::fixture\n" + result
+        )
+        for suite in ("test.studio-runner", "test.studio-worker", None):
+            with self.subTest(suite=suite):
+                self.assertEqual(report(log, suite=suite), ["suite::fixture", result.decode("ascii").rstrip()])
 
 
 if __name__ == "__main__":
