@@ -109,6 +109,16 @@ class GitCryptGuardTests(unittest.TestCase):
         self.commit()
         self.assert_finding(self.guard("--range", f"{self.base}..HEAD"), "plaintext where ciphertext is required")
 
+    def test_encrypted_empty_file_is_refused(self):
+        nonce = b"n" * 12
+        self.write("nearly-empty.txt", MAGIC + nonce + b"x")
+        self.commit()
+        clean = self.guard("--range", f"{self.base}..HEAD")
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        self.write("empty.txt", MAGIC + nonce)
+        self.commit()
+        self.assert_finding(self.guard("--range", f"{self.base}..HEAD"), "empty file cannot be stored encrypted")
+
     def test_symlink_cannot_claim_encryption(self):
         (self.repo / "link.txt").symlink_to("private.txt")
         self.commit()

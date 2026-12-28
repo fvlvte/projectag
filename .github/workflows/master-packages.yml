@@ -128,6 +128,10 @@ jobs:
           # One writer per cache name: the other shards of that build restore it.
           save-cache: ${{ matrix.save }}
 
+      - &materialize-library
+        name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
+
       - name: Run and seal the ${{ matrix.shard }} gate shard
         env:
           AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
@@ -210,6 +214,8 @@ jobs:
           package-key: ${{ secrets.AGX_CI_PACKAGE_KEY }}
           # rust-cache ignores key when shared-key is set.
           cache-key: package-macos-${{ matrix.part }}
+
+      - *materialize-library
 
       - name: Verify cached macOS vendor libraries
         env:
@@ -306,6 +312,8 @@ jobs:
           cache-key: package-${{ matrix.kind }}
           extra-workspaces: ${{ matrix.workspaces }}
           cache-variant: ${{ matrix.part }}
+
+      - *materialize-library
 
       - name: mingw-w64 cross toolchain
         if: ${{ matrix.kind == 'windows' }}
@@ -540,6 +548,7 @@ jobs:
         env:
           GITCRYPT_KEY_B64: ${{ secrets.GITCRYPT_KEY_B64 }}
         run: bash .github/scripts/git-crypt-unlock.sh
+      - *materialize-library
 
       - &seal-cache
         uses: Swatinem/rust-cache@v2
@@ -552,6 +561,41 @@ jobs:
           shared-key: package-${{ github.job }}-assemble
           cache-on-failure: true
           save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
+
+      - &seal-host-index
+        name: Identify the seal host tool inputs
+        id: seal-host-index
+        env:
+          CI_PATH_SCOPE: package-${{ github.job }}-assemble
+          AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
+        run: node scripts/ci-path-cache.mjs index
+
+      - &seal-host-download
+        uses: actions/cache/restore@v6
+        if: ${{ steps.seal-host-index.outputs.prefix != '' }}
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/agx-host-tool/snapshot
+          key: ${{ steps.seal-host-index.outputs.prefix }}latest
+          restore-keys: ${{ steps.seal-host-index.outputs.prefix }}
+
+      - &seal-host-restore
+        name: Check the seal host tool against the unlocked checkout
+        id: seal-host
+        env:
+          CI_PATH_SCOPE: package-${{ github.job }}-assemble
+          CI_PATH_SAVE: "true"
+          AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
+        run: node scripts/ci-path-cache.mjs restore
+
+      - &seal-host-post
+        uses: actions/cache@v6
+        if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') && steps.seal-host.outputs.save-key != '' }}
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/agx-host-tool/snapshot
+          key: ${{ steps.seal-host.outputs.save-key }}
+          lookup-only: true
 
       - name: Download the macos engine part
         uses: actions/download-artifact@v8
@@ -585,6 +629,14 @@ jobs:
           AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
         run: cargo agx ci assemble macos --parts "$RUNNER_TEMP/macos-parts" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
 
+      - &seal-host-stage
+        name: Seal the host tool cache
+        if: ${{ steps.seal-host.outputs.save-key != '' }}
+        continue-on-error: true
+        env:
+          AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
+        run: node scripts/ci-path-cache.mjs save
+
       - name: Upload the sealed macos package
         uses: actions/upload-artifact@v7
         with:
@@ -609,8 +661,14 @@ jobs:
         with:
           toolchain: "1.99.1"
       - *seal-unlock
+      - *materialize-library
       - *seal-cache
-      - uses: actions/download-artifact@v8
+      - *seal-host-index
+      - *seal-host-download
+      - *seal-host-restore
+      - *seal-host-post
+      - name: Download the Windows engine
+        uses: actions/download-artifact@v8
         with:
           name: agx-windows-engine-${{ github.sha }}
           path: ${{ runner.temp }}/parts/engine
@@ -626,6 +684,7 @@ jobs:
         env:
           AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
         run: cargo agx ci assemble windows --parts "$RUNNER_TEMP/parts" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
+      - *seal-host-stage
       - name: Upload the sealed windows package
         uses: actions/upload-artifact@v7
         with:
@@ -650,8 +709,14 @@ jobs:
         with:
           toolchain: "1.99.1"
       - *seal-unlock
+      - *materialize-library
       - *seal-cache
-      - uses: actions/download-artifact@v8
+      - *seal-host-index
+      - *seal-host-download
+      - *seal-host-restore
+      - *seal-host-post
+      - name: Download the WebGL bundle
+        uses: actions/download-artifact@v8
         with:
           name: agx-web-webgl-${{ github.sha }}
           path: ${{ runner.temp }}/parts/webgl
@@ -663,6 +728,7 @@ jobs:
         env:
           AGX_CI_PACKAGE_KEY: ${{ secrets.AGX_CI_PACKAGE_KEY }}
         run: cargo agx ci assemble web --parts "$RUNNER_TEMP/parts" --out "$RUNNER_TEMP/package" --run-url "$RUN_URL"
+      - *seal-host-stage
       - name: Upload the sealed web package
         uses: actions/upload-artifact@v7
         with:
