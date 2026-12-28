@@ -2,6 +2,9 @@
 
 import re
 import sys
+import tomllib
+from functools import cache
+from pathlib import Path
 
 START = re.compile(rb"running ([0-9]{1,7}) tests?")
 NAME = rb"[a-zA-Z_][a-zA-Z_0-9]*(?:::[a-zA-Z_][a-zA-Z_0-9]*)*"
@@ -12,10 +15,13 @@ RESULT = re.compile(
     rb"(?:; finished in [0-9]{1,7}\.[0-9]{2}s)?"
 )
 COUNT = rb"[0-9]{1,7}"
-WINDOW = rb"studio\.window\.process: "
-SUITE = rb"(?:window::assets::tests::installed|studio_e2e)"
+PREFIX = b"studio.window.process: "
+BUILDING = PREFIX + b"building suite"
+OUTCOMES = PREFIX + b"outcomes"
+WINDOW = re.escape(PREFIX)
+SUITES = (b"window::assets::tests::installed", b"studio_e2e")
 CLOSING = re.compile(
-    WINDOW + SUITE + rb" (?:passed with [1-9][0-9]{0,6} tests|failed with "
+    WINDOW + rb"(" + b"|".join(SUITES) + rb") (?:passed with [1-9][0-9]{0,6} tests|failed with "
     + COUNT + rb" tests|did not build)"
 )
 TOTAL = re.compile(
@@ -28,36 +34,65 @@ TOTAL = re.compile(
 BUILDER_FAILED = b"studio.window.process: the builder did not build, so no test ran"
 CRATE = rb"[a-zA-Z][a-zA-Z0-9_-]{0,63}"
 COMPILE = re.compile(
-    rb"error: could not compile `(" + CRATE + rb")` "
-    rb"\((lib test|lib|bin|test|example|bench|build script)(?: \"" + CRATE + rb"\")?\)"
+    rb"error: could not compile `(?P<crate>" + CRATE + rb")` "
+    rb"\((?:bin(?: \"" + CRATE + rb"\"(?P<binary_test> test)?)?|"
+    rb"(?P<kind>lib test|lib|test|example|bench|build script)(?: \"" + CRATE + rb"\")?)\)"
     rb"(?: due to [0-9]{1,7} previous errors?)?(?:; [0-9]{1,7} warnings? emitted)?"
 )
-SECRET_PREFIX = re.compile(rb"(?:sk-|pk-|gh[pousr]_|github_pat_|xox|AKIA|AIza|eyJ)", re.I)
+COLOR = re.compile(rb"\x1b\[[0-9;:]*m")
 LINKER = re.compile(
     rb"(?:(?:error|warning): linker output: |  = note: )?"
     rb"ld: warning: __eh_frame section too large(?:[ ,:].*)?"
 )
 
 
+@cache
+def package_names():
+    root = Path(__file__).resolve().parents[2]
+    names = set()
+    for workspace in ("tools/agx", "tools/studio-runner", "tools/studio-worker", "crates/harmony-studio"):
+        with (root / workspace / "Cargo.lock").open("rb") as lock:
+            names.update(package["name"] for package in tomllib.load(lock)["package"])
+    return names
+
+
 def diagnostic(line):
-    if CLOSING.fullmatch(line) or TOTAL.fullmatch(line) or line == BUILDER_FAILED:
-        return line.decode("ascii")
-    if match := COMPILE.fullmatch(line):
-        crate = match[1]
-        if not SECRET_PREFIX.match(crate) and not (
-            len(crate) >= 16 and sum(byte in b"0123456789" for byte in crate) >= 4
-        ):
-            return f"error: could not compile `{crate.decode('ascii')}` ({match[2].decode('ascii')})"
+    line = COLOR.sub(b"", line)
+    if (match := COMPILE.fullmatch(line)) and (crate := match["crate"].decode("ascii")) in package_names():
+        kind = match["kind"] or (b"bin test" if match["binary_test"] else b"bin")
+        return f"error: could not compile `{crate}` ({kind.decode('ascii')})"
     if LINKER.fullmatch(line):
         return "Linker warning: __eh_frame section too large"
     return None
 
 
+def closing_block(lines):
+    first, second, third = (next(lines, b"") for _ in range(3))
+    block = first, second, third
+    if first == BUILDER_FAILED:
+        valid = block[1:] == tuple(PREFIX + suite + b" did not build" for suite in SUITES)
+    else:
+        valid = TOTAL.fullmatch(third) and all(
+            (match := CLOSING.fullmatch(line)) and match[1] == suite
+            for line, suite in zip(block[:2], SUITES, strict=True)
+        )
+    if valid:
+        for line in block:
+            print(line.decode("ascii"))
+        return 0
+    return sum(bool(line.strip()) for line in block)
+
+
 def report(stream):
     total = None
     hidden = 0
-    for raw in stream:
-        line = raw.removesuffix(b"\n").removesuffix(b"\r")
+    lines = (raw.removesuffix(b"\n").removesuffix(b"\r") for raw in stream)
+    for line in lines:
+        if line in (BUILDING, OUTCOMES):
+            total = None
+            if line == OUTCOMES:
+                hidden += closing_block(lines)
+            continue
         if total is None:
             if start := START.fullmatch(line):
                 total = int(start[1])
