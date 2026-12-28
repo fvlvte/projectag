@@ -39,6 +39,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with: &qa-pack-checkout-inputs
           fetch-depth: 1
