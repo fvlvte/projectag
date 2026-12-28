@@ -38,6 +38,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -320,6 +321,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -363,6 +365,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -442,6 +445,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -576,6 +580,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -672,6 +677,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1074,6 +1080,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1321,6 +1328,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1428,6 +1436,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1710,6 +1719,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1809,6 +1819,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1844,6 +1855,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1944,6 +1956,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
