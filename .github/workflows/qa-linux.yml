@@ -133,6 +133,8 @@ jobs:
           command -v cloc || { echo "::error::cloc is required for the line-count integration tests"; exit 1; }
           cloc --version
           python3 -B -W error .github/scripts/tests/test_public_guard_repository.py
+          python3 -B -W error .github/scripts/tests/test_studio_test_summary.py
+          python3 -B -W error scripts/tests/test_harmony_window_process.py
           python3 -B -W error scripts/tests/test_ci_service_nextest.py
           python3 -B -W error scripts/tests/test_windows_launcher_pe.py
           python3 scripts/test_check_docs.py
