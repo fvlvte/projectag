@@ -557,6 +557,7 @@ jobs:
               crates/harmony-import -> target
               crates/harmony-link -> target
               crates/harmony-map -> target
+              crates/harmony-drive -> target
               crates/harmony-picture -> target
               tools/asset-broker -> target
               tools/harmony-kit -> target
@@ -633,6 +634,7 @@ jobs:
               --id test.harmony-import --id harmony-import.clippy \
               --id fmt.harmony-link --id test.harmony-link --id clippy.harmony-link \
               --id test.harmony-map --id harmony-map.clippy \
+              --id test.harmony-drive --id harmony-drive.clippy \
               --id test.harmony-picture --id harmony-picture.clippy ;;
             builder) set -- \
               --id test.studio-runner --id studio-runner.clippy \
