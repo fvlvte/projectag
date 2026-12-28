@@ -4,7 +4,9 @@ from __future__ import annotations
 import base64
 from collections import Counter
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
 import hashlib
+import hmac
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
@@ -443,6 +445,29 @@ class UploadTests(unittest.TestCase):
             self.upload()
         self.assertEqual(self.server.attempts, {"create": 1})
         self.backoff.assert_not_called()
+
+
+class PresignTests(unittest.TestCase):
+    def test_an_address_allows_only_the_method_it_was_made_for(self):
+        client = object.__new__(r2.R2Client)
+        client.host, client.bucket, client.region = "storage.invalid", "test-bucket", "auto"
+        client.access_key, client.secret = "test-access", "test-secret"
+        with patch.object(r2, "utc_now", lambda: datetime(2026, 1, 2, tzinfo=timezone.utc)):
+            addresses = {method: client.presign(method, "folder/name", 60) for method in ("GET", "PUT")}
+            self.assertEqual(client.presign_get("folder/name", 60), addresses["GET"])
+        # The storage works the signature out from the method it is asked for, as here.
+        scope = "20260102/auto/s3/aws4_request"
+        key = b"AWS4test-secret"
+        for part in scope.split("/"):
+            key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+        for method, address in addresses.items():
+            url = urllib.parse.urlsplit(address)
+            fields = url.query.split("&")
+            signature = next(field for field in fields if field.startswith("X-Amz-Signature="))
+            fields.remove(signature)
+            canonical = f"{method}\n/test-bucket/folder/name\n{'&'.join(fields)}\nhost:storage.invalid\n\nhost\nUNSIGNED-PAYLOAD"
+            text = f"AWS4-HMAC-SHA256\n20260102T000000Z\n{scope}\n{hashlib.sha256(canonical.encode()).hexdigest()}"
+            self.assertEqual(signature.partition("=")[2], hmac.new(key, text.encode(), hashlib.sha256).hexdigest())
 
 
 if __name__ == "__main__":

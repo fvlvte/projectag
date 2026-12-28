@@ -69,6 +69,8 @@ jobs:
 
       - name: Unlock git-crypt
         run: bash .github/scripts/git-crypt-unlock.sh
+      - name: Materialize library assets
+        run: python3 -I -B scripts/asset_library_materialize.py
 
       - name: Require standalone ZIP password
         env:
