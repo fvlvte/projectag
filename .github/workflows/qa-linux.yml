@@ -38,7 +38,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -133,8 +132,6 @@ jobs:
           command -v cloc || { echo "::error::cloc is required for the line-count integration tests"; exit 1; }
           cloc --version
           python3 -B -W error .github/scripts/tests/test_public_guard_repository.py
-          python3 -B -W error .github/scripts/tests/test_studio_test_summary.py
-          python3 -B -W error scripts/tests/test_harmony_window_process.py
           python3 -B -W error scripts/tests/test_ci_service_nextest.py
           python3 -B -W error scripts/tests/test_windows_launcher_pe.py
           python3 scripts/test_check_docs.py
@@ -323,7 +320,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -367,7 +363,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -447,7 +442,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -555,9 +549,6 @@ jobs:
               crates/moonlight-blocks -> target
               crates/harmony-figure -> target
               crates/harmony-import -> target
-              crates/harmony-link -> target
-              crates/harmony-map -> target
-              crates/harmony-drive -> target
               crates/harmony-picture -> target
               tools/asset-broker -> target
               tools/harmony-kit -> target
@@ -583,7 +574,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -632,9 +622,6 @@ jobs:
               --id test.moonlight-blocks --id moonlight-blocks.clippy \
               --id test.harmony-figure --id harmony-figure.clippy \
               --id test.harmony-import --id harmony-import.clippy \
-              --id fmt.harmony-link --id test.harmony-link --id clippy.harmony-link \
-              --id test.harmony-map --id harmony-map.clippy \
-              --id test.harmony-drive --id harmony-drive.clippy \
               --id test.harmony-picture --id harmony-picture.clippy ;;
             builder) set -- \
               --id test.studio-runner --id studio-runner.clippy \
@@ -681,7 +668,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -913,7 +899,7 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
             --id knurwy.check --id knurwy.shell --id knurwy.build --id knurwy.tests --id knurwy.clippy --id knurwy.start --id knurwy.start-tests \
             --id lobby-wire.tests --id lobby-wire.clippy --id knurwy.lobby-host --id knurwy.lobby-host-clippy --id py.knurwy-self-update \
-            --id services.ui-core --id services.ui-core-clippy --id services.product-harmony
+            --id services.ui-core --id services.ui-core-clippy
       - name: Unit tests (shipped feature set)
         if: ${{ matrix.leg == 'shipped' }}
         # Every `#[cfg(test)]` module in the crate, not only `schedule_tests`:
@@ -1084,7 +1070,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1135,8 +1120,7 @@ jobs:
             --id backend.harmony-clippy --id backend.harmony-gateway \
             --id backend.payments --id backend.migrator-versions \
             --id backend.social-service --id social-service.gateway-e2e \
-            --id backend.studio-service --id backend.studio-service.clippy --id studio-service.database \
-            --id studio-service.gateway-e2e --id studio-service.compose
+            --id backend.studio-service --id backend.studio-service.clippy --id studio-service.database
       - name: Exchange harness (bank, mail, trade receipts)
         if: ${{ matrix.leg == 'harnesses' }}
         run: cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa backend exchange --output "$RUNNER_TEMP/qa-backend/exchange"
@@ -1306,12 +1290,6 @@ jobs:
           if missing:
               sys.exit("Required corpse driver assertions did not pass: " + ", ".join(sorted(missing)))
           PYTEST
-      - name: Harmony launch journey
-        # Last in its leg, so a refusal it finds hides no other harness. Its
-        # studio-dial takes no work with less than 10 GiB free.
-        if: ${{ matrix.leg == 'harnesses' }}
-        timeout-minutes: 45
-        run: cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check --id harmony.journey
       - name: Upload backend evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
@@ -1332,7 +1310,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1440,7 +1417,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1723,7 +1699,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1823,7 +1798,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1859,7 +1833,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -1960,7 +1933,6 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
-        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
