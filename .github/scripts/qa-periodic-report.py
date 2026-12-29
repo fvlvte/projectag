@@ -10,10 +10,6 @@ which is what a shard on the owner's GPU runner does while that runner is off;
 any other shard without a report failed. QA_PERIODIC_CHECKS ("id=result") names
 the checks that run beside the shards, such as client.windows-playtest-launch:
 one that did not succeed is failing under its id, and a skipped one did not run.
-QA_PERIODIC_SUITES ("shard=check,check") names the shards that run checks
-instead of scenarios. Such a shard has one `cargo agx check --report` file per
-check, SHARD/CHECK.json, and is red unless every named check passed: the
-matrix gives all macOS shards one result, so that result cannot tell them apart.
 
 Writes SUMMARY_DIR/summary.json, which `cargo agx ci status` reads, and the job
 summary. Exits 1 when a scenario failed, a report is incomplete, or a shard has
@@ -46,17 +42,8 @@ def read_report(path: Path) -> dict | None:
     return report if isinstance(report.get("scenarios"), list) else None
 
 
-def read_check(path: Path, check: str) -> dict | None:
-    try:
-        rows = json.loads(path.read_text())["checks"]
-        return next((row for row in rows if row["id"] == check), None)
-    except (OSError, json.JSONDecodeError, KeyError, TypeError):
-        return None
-
-
 def build_summary(
-    reports_dir: Path, results: dict[str, str], run_url: str, sha: str, checks: dict[str, str] | None = None,
-    suites: dict[str, str] | None = None,
+    reports_dir: Path, results: dict[str, str], run_url: str, sha: str, checks: dict[str, str] | None = None
 ) -> dict:
     summary = {
         "schema_version": 1,
@@ -72,17 +59,6 @@ def build_summary(
         if result not in ("success", "skipped"):
             summary["failed"].append(check)
     for shard, result in sorted(results.items()):
-        ran = {check: read_check(reports_dir / shard / f"{check}.json", check)
-               for check in (suites or {}).get(shard, "").split(",") if check}
-        if any(ran.values()):
-            failed = [check for check, row in ran.items() if not row or row.get("status") != "passed"]
-            summary["checks"].update({check: "failure" if check in failed else "success" for check in ran})
-            summary["failed"] += failed
-            minutes = sum((row or {}).get("duration_ms") or 0 for row in ran.values()) / 60000
-            summary["shards"][shard] = {
-                "scenarios": 0, "failed": len(failed), "review_pending": 0, "minutes": round(minutes, 1),
-            }
-            continue
         report = read_report(reports_dir / shard / "qa-report.json")
         if report is None:
             if result == "skipped":
@@ -152,8 +128,7 @@ def main() -> int:
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     run_url = f"{server}/{repo}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
     checks = shard_results(os.environ.get("QA_PERIODIC_CHECKS", ""))
-    suites = shard_results(os.environ.get("QA_PERIODIC_SUITES", ""))
-    summary = build_summary(args.reports, results, run_url, os.environ.get("GITHUB_SHA", ""), checks, suites)
+    summary = build_summary(args.reports, results, run_url, os.environ.get("GITHUB_SHA", ""), checks)
     args.summary.mkdir(parents=True, exist_ok=True)
     (args.summary / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     text = job_summary(summary)
