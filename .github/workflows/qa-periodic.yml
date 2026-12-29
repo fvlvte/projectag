@@ -181,6 +181,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -239,6 +240,7 @@ jobs:
         name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -459,10 +461,12 @@ jobs:
         tools/studio-runner -> target
         tools/studio-worker -> target
         crates/harmony-studio -> target
+        crates/harmony-drive -> target
     steps:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -586,7 +590,7 @@ jobs:
           show_links "checkout" "$PWD"
           show_links "Rust toolchain" "$sysroot"
           echo "TMPDIR=$work" >> "$GITHUB_ENV"
-      # Three steps, so a red or stuck suite neither hides nor stops the next one.
+      # One step each, so a red or stuck suite neither hides nor stops the next one.
       - name: Harmony builder
         if: &harmony-suite-if ${{ !cancelled() && steps.harmony-tools.outcome == 'success' }}
         timeout-minutes: 110
@@ -615,6 +619,13 @@ jobs:
         timeout-minutes: 60
         env:
           SUITE: studio.window.process
+        run: *harmony-suite
+      # Sockets of a Mac behave differently after accept.
+      - name: Harmony Drive sign-in
+        if: *harmony-suite-if
+        timeout-minutes: 15
+        env:
+          SUITE: test.harmony-drive
         run: *harmony-suite
       - name: Stage report
         if: ${{ always() }}
@@ -769,6 +780,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -818,6 +830,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -897,6 +910,7 @@ jobs:
             --id backend.projectag-ai \
             --id backend.studio-assets \
             --id backend.content-migrate \
+            --id backend.db-restore \
             --id backend.content-store \
             --id backend.migration-rollback \
             --id backend.projectag-world-quest-sid \
@@ -960,6 +974,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -981,7 +996,7 @@ jobs:
         env:
           QA_PERIODIC_SHARDS: backend=${{ needs.linux.result }} windows-settings=${{ needs.linux.result }} windows-layouts=${{ needs.linux.result }} combat-ui=${{ needs.linux.result }} hosted-combat=${{ needs.linux.result }} hosted-account=${{ needs.linux.result }} hosted-travel=${{ needs.linux.result }} hosted-studio=${{ needs.linux.result }} hosted-archive=${{ needs.linux.result }} hosted-operators=${{ needs.linux.result }} hosted-shores=${{ needs.linux.result }} scenes-port=${{ needs.linux.result }} scenes-island=${{ needs.linux.result }} editor-journeys=${{ needs.linux.result }} editor-panels=${{ needs.linux.result }} mac=${{ needs.macos.result }} mac-hosted=${{ needs.macos.result }} mac-harmony=${{ needs.macos.result }} rtx=${{ needs.rtx.result }}
           # A shard of checks instead of scenarios, judged by one report per check.
-          QA_PERIODIC_SUITES: mac-harmony=test.studio-runner,test.studio-worker,studio.window.process
+          QA_PERIODIC_SUITES: mac-harmony=test.studio-runner,test.studio-worker,studio.window.process,test.harmony-drive
           # Checks that run beside the shards; a skipped one did not run.
           QA_PERIODIC_CHECKS: worldforge.live-parity=${{ needs.worldforge-parity.result }} client.windows-playtest-launch=${{ needs.windows-playtest.result }} skirmish.performance-software=${{ needs.skirmish-performance.result }} registered-harnesses=${{ needs.registered-harnesses.result }} lean-proofs=${{ needs.lean-proofs.result }}
           PARTIAL: ${{ needs.plan.outputs.partial }}
