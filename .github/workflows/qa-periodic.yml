@@ -64,7 +64,7 @@ jobs:
           set -euo pipefail
           # static.qa-homes reads these three assignments. They are the full lists.
           linux_shards=(backend windows-settings windows-layouts combat-ui hosted-combat hosted-account hosted-travel hosted-studio hosted-archive hosted-operators hosted-shores scenes-port scenes-island editor-journeys editor-panels)
-          macos_shards=(mac mac-hosted)
+          macos_shards=(mac mac-hosted mac-harmony)
           rtx_shards=(rtx)
           harness_shards=(registered-harnesses)
           json() {
@@ -181,6 +181,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -239,6 +240,7 @@ jobs:
         name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -436,12 +438,13 @@ jobs:
     if: ${{ needs.plan.result == 'success' && needs.plan.outputs.macos != '[]' }}
     # A VM's Metal device: fast enough for the scenarios a software adapter
     # cannot time, and the only path for the Metal-only scenarios. It is not
-    # device acceptance.
-    runs-on: macos-latest
+    # device acceptance. mac-harmony runs no scenario: it is Harmony's own
+    # tests, whose compiler starts with Xcode 27.3. Only the xcode-27 image has it.
+    runs-on: ${{ matrix.shard == 'mac-harmony' && 'xcode-27' || 'macos-latest' }}
     timeout-minutes: 240
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.macos) }}
     env:
@@ -449,17 +452,32 @@ jobs:
       SHARD: ${{ matrix.shard }}
       PROJECTAG_QA_BACKGROUND: "1"
       PROJECTAG_QA_CONVERGE_SEC: "90"
+      GAME_WORKSPACES: |
+        . -> target
+        tools/agx -> target
+        backend -> target
+      HARMONY_WORKSPACES: |
+        tools/agx -> target
+        tools/studio-runner -> target
+        tools/studio-worker -> target
+        crates/harmony-studio -> target
+        crates/harmony-drive -> target
     steps:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
       - *checkout-wait
       - *checkout-shallow-retry
+      - name: Install git-crypt
+        if: ${{ matrix.shard == 'mac-harmony' }}
+        run: brew install git-crypt
       - name: Install git-crypt and PostgreSQL
+        if: ${{ matrix.shard != 'mac-harmony' }}
         run: |
           brew install git-crypt postgresql
           echo "$(brew --prefix postgresql)/bin" >> "$GITHUB_PATH"
@@ -471,19 +489,17 @@ jobs:
       - uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
-      # No push job builds this feature set on macOS, so this job keeps the one
-      # cache the sweep saves.
+      # No push job builds these on macOS, so this job keeps the caches the
+      # sweep saves: one for the game shards and one for mac-harmony.
       - uses: Swatinem/rust-cache@v2
         continue-on-error: true
         with:
-          workspaces: |
-            . -> target
-            tools/agx -> target
-            backend -> target
-          prefix-key: qa-periodic-macos
+          workspaces: ${{ matrix.shard == 'mac-harmony' && env.HARMONY_WORKSPACES || env.GAME_WORKSPACES }}
+          prefix-key: ${{ matrix.shard == 'mac-harmony' && 'qa-periodic-macos-harmony' || 'qa-periodic-macos' }}
           cache-on-failure: true
           save-if: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/train/desktop/staging') }}
       - name: Build isolated hosted fixture services
+        if: ${{ matrix.shard != 'mac-harmony' }}
         env:
           # Boot prepares both bundled maps before binding /readyz. Keep
           # optimized services in target/debug, where --no-build finds them.
@@ -506,6 +522,7 @@ jobs:
             BEVY_ASSET_ROOT="$GITHUB_WORKSPACE" CARGO_MANIFEST_DIR="$GITHUB_WORKSPACE" \
             cargo build --locked --release --features game,local-sim,raytracing,qa-harness,projectag-editor --bin engine
       - name: Shard scenarios
+        if: ${{ matrix.shard != 'mac-harmony' }}
         run: |
           set -euo pipefail
           export TMPDIR="$RUNNER_TEMP"
@@ -519,6 +536,97 @@ jobs:
           cargo run --quiet --manifest-path tools/agx/Cargo.toml -- qa run --driver harness --ready-timeout 240 --require-execution --json \
             ${build_args[@]+"${build_args[@]}"} --output "$RUNNER_TEMP/qa-periodic" "${ids[@]}" \
             | tee "$RUNNER_TEMP/qa-periodic-run.json"
+      - name: Harmony compiler and folders
+        id: harmony-tools
+        if: ${{ matrix.shard == 'mac-harmony' }}
+        env:
+          APPS: /Applications
+        run: |
+          set -euo pipefail
+          # The builder asks xcrun for its compiler with an empty environment, so
+          # only the selected Xcode counts: neither DEVELOPER_DIR nor Homebrew's LLVM
+          # reaches it. The real folder, because the builder refuses a link in a path.
+          chosen=""
+          seen=""
+          while IFS= read -r app; do
+            [ -d "$app/Contents/Developer" ] || continue
+            developer="$(cd -P "$app/Contents/Developer" && pwd -P)"
+            targets="$(DEVELOPER_DIR="$developer" xcrun clang --print-targets 2>/dev/null)" || targets=""
+            if grep -Eq '^[[:space:]]*wasm32[[:space:]]+-' <<< "$targets"; then
+              chosen="$developer"
+              break
+            fi
+            seen="$seen ${app##*/}"
+          done < <(ls -d "$APPS"/Xcode*.app | sort -rV)
+          if [ -z "$chosen" ]; then
+            echo "::error::No Xcode here builds WebAssembly, so no Harmony test can compile a game. Looked at:${seen:- none}. Harmony needs Xcode 27.3 or newer."
+            exit 1
+          fi
+          sudo xcode-select -s "$chosen"
+          clang="$(unset DEVELOPER_DIR SDKROOT TOOLCHAINS; xcrun --find clang)"
+          echo "Compiler: $clang"
+          case "$clang" in
+            "$chosen"/*) ;;
+            *) echo "::error::The builder would not get the chosen compiler."; exit 1 ;;
+          esac
+          sysroot="$(rustc --print sysroot)"
+          host="$(rustc -vV | sed -n 's/^host: //p')"
+          test -x "$sysroot/lib/rustlib/$host/bin/rust-lld"
+          test -f "$sysroot/lib/libLLVM.dylib"
+          # A link in a project's path is "Not a directory (os error 20)" to the
+          # builder. Names only.
+          show_links() {
+            local path="" name found=""
+            while IFS= read -r -d / name; do
+              [ -n "$name" ] || continue
+              path="$path/$name"
+              if [ -L "$path" ]; then found="$found $path -> $(readlink "$path")"; fi
+            done <<< "$2/"
+            echo "Links in the $1 $2:${found:- none}"
+          }
+          work="$(cd -P "$RUNNER_TEMP" && pwd -P)"
+          show_links "system's temporary folder" "${TMPDIR:-/tmp}"
+          show_links "tests' temporary folder" "$work"
+          show_links "checkout" "$PWD"
+          show_links "Rust toolchain" "$sysroot"
+          echo "TMPDIR=$work" >> "$GITHUB_ENV"
+      # One step each, so a red or stuck suite neither hides nor stops the next one.
+      - name: Harmony builder
+        if: &harmony-suite-if ${{ !cancelled() && steps.harmony-tools.outcome == 'success' }}
+        timeout-minutes: 110
+        env:
+          SUITE: test.studio-runner
+        run: &harmony-suite |
+          # What a test prints stays in the file. The log gets names, counts and times.
+          mkdir -p "$RUNNER_TEMP/report/$SHARD"
+          report="$RUNNER_TEMP/report/$SHARD/$SUITE.json"
+          result=0
+          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
+            --id "$SUITE" --report "$report" > "$RUNNER_TEMP/$SUITE.log" 2>&1 || result=$?
+          python3 .github/scripts/studio-test-summary.py < "$RUNNER_TEMP/$SUITE.log"
+          if [ -s "$report" ]; then
+            jq -r '.checks[] | [.id, .status, .duration_ms] | @tsv' "$report"
+          fi
+          exit "$result"
+      - name: Harmony worker
+        if: *harmony-suite-if
+        timeout-minutes: 45
+        env:
+          SUITE: test.studio-worker
+        run: *harmony-suite
+      - name: Harmony window with the real builder
+        if: *harmony-suite-if
+        timeout-minutes: 60
+        env:
+          SUITE: studio.window.process
+        run: *harmony-suite
+      # Sockets of a Mac behave differently after accept.
+      - name: Harmony Drive sign-in
+        if: *harmony-suite-if
+        timeout-minutes: 15
+        env:
+          SUITE: test.harmony-drive
+        run: *harmony-suite
       - name: Stage report
         if: ${{ always() }}
         run: |
@@ -552,18 +660,6 @@ jobs:
           path: ${{ runner.temp }}/qa-periodic-public/**
           if-no-files-found: warn
           retention-days: 14
-      - name: Studio runner and sandbox
-        if: ${{ matrix.shard == 'mac' }}
-        run: |
-          # The admission fixture uses the Apple frontend and Rust's Wasm linker.
-          test -x "$(xcrun --find clang)"
-          sysroot="$(rustc --print sysroot)"
-          host="$(rustc -vV | sed -n 's/^host: //p')"
-          test -x "$sysroot/lib/rustlib/$host/bin/rust-lld"
-          test -f "$sysroot/lib/libLLVM.dylib"
-          trap 'python3 .github/scripts/studio-test-summary.py < "$RUNNER_TEMP/studio-runner.log"' ERR
-          cargo run --quiet --locked --manifest-path tools/agx/Cargo.toml -- check \
-            --id test.studio-runner > "$RUNNER_TEMP/studio-runner.log" 2>&1
 
   rtx-pack:
     name: rtx pack
@@ -684,6 +780,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -733,6 +830,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
@@ -812,6 +910,7 @@ jobs:
             --id backend.projectag-ai \
             --id backend.studio-assets \
             --id backend.content-migrate \
+            --id backend.db-restore \
             --id backend.content-store \
             --id backend.migration-rollback \
             --id backend.projectag-world-quest-sid \
@@ -875,6 +974,7 @@ jobs:
       - name: Check out
         id: checkout
         continue-on-error: true
+        timeout-minutes: 8
         uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -894,7 +994,9 @@ jobs:
           path: ${{ runner.temp }}/reports
       - name: Summarize
         env:
-          QA_PERIODIC_SHARDS: backend=${{ needs.linux.result }} windows-settings=${{ needs.linux.result }} windows-layouts=${{ needs.linux.result }} combat-ui=${{ needs.linux.result }} hosted-combat=${{ needs.linux.result }} hosted-account=${{ needs.linux.result }} hosted-travel=${{ needs.linux.result }} hosted-studio=${{ needs.linux.result }} hosted-archive=${{ needs.linux.result }} hosted-operators=${{ needs.linux.result }} hosted-shores=${{ needs.linux.result }} scenes-port=${{ needs.linux.result }} scenes-island=${{ needs.linux.result }} editor-journeys=${{ needs.linux.result }} editor-panels=${{ needs.linux.result }} mac=${{ needs.macos.result }} mac-hosted=${{ needs.macos.result }} rtx=${{ needs.rtx.result }}
+          QA_PERIODIC_SHARDS: backend=${{ needs.linux.result }} windows-settings=${{ needs.linux.result }} windows-layouts=${{ needs.linux.result }} combat-ui=${{ needs.linux.result }} hosted-combat=${{ needs.linux.result }} hosted-account=${{ needs.linux.result }} hosted-travel=${{ needs.linux.result }} hosted-studio=${{ needs.linux.result }} hosted-archive=${{ needs.linux.result }} hosted-operators=${{ needs.linux.result }} hosted-shores=${{ needs.linux.result }} scenes-port=${{ needs.linux.result }} scenes-island=${{ needs.linux.result }} editor-journeys=${{ needs.linux.result }} editor-panels=${{ needs.linux.result }} mac=${{ needs.macos.result }} mac-hosted=${{ needs.macos.result }} mac-harmony=${{ needs.macos.result }} rtx=${{ needs.rtx.result }}
+          # A shard of checks instead of scenarios, judged by one report per check.
+          QA_PERIODIC_SUITES: mac-harmony=test.studio-runner,test.studio-worker,studio.window.process,test.harmony-drive
           # Checks that run beside the shards; a skipped one did not run.
           QA_PERIODIC_CHECKS: worldforge.live-parity=${{ needs.worldforge-parity.result }} client.windows-playtest-launch=${{ needs.windows-playtest.result }} skirmish.performance-software=${{ needs.skirmish-performance.result }} registered-harnesses=${{ needs.registered-harnesses.result }} lean-proofs=${{ needs.lean-proofs.result }}
           PARTIAL: ${{ needs.plan.outputs.partial }}
